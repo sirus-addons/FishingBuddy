@@ -142,11 +142,6 @@ local GeneralOptions = {
       ["deps"] = { ["MinimapButtonVisible"] = "d", },
       ["button"] = "FishingBuddyOption_MinimapPosSlider",
       ["margin"] = { 12, 8 }, },
-   ["MinimapRadSlider"] = {
-      ["tooltip"] = FBConstants.MINIMAPBUTTONRADIUSTOOLTIP,
-      ["deps"] = { ["MinimapButtonVisible"] = "d", },
-      ["button"] = "FishingBuddyOption_MinimapRadSlider",
-      ["margin"] = { 12, 8 }, },
 };
 
 local CastingOptions = {
@@ -268,12 +263,6 @@ local InvisibleOptions = {
    },
    ["EnhanceSound_EnableSoundWhenGameIsInBG"] = {
       ["default"] = 1.0,
-   },
-   ["MinimapButtonPosition"] = {
-      ["default"] = FBConstants.DEFAULT_MINIMAP_POSITION,
-   },
-   ["MinimapButtonRadius"] = {
-      ["default"] = FBConstants.DEFAULT_MINIMAP_RADIUS,
    },
    ["CaughtSoFar"] = {
       ["default"] = 0,
