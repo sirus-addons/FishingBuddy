@@ -1,13 +1,11 @@
 -- Minimap Button Handling
 
+local LDBIcon = LibStub("LibDBIcon-1.0");
+local ICON = "FishingBuddy";
+
 FishingBuddy.Minimap = {};
 
-FishingBuddy.Minimap.Button_OnLoad = function(self)
-   self:SetFrameLevel(self:GetFrameLevel()+1)
-   self:RegisterForDrag("LeftButton");
-   self:RegisterForClicks("LeftButtonUp", "RightButtonUp");
---   self:RegisterEvent("VARIABLES_LOADED");
-end
+CreateFrame("Frame", "FishingBuddyMinimapMenu", UIParent, "UIDropDownMenuTemplate");
 
 FishingBuddy.Minimap.Button_OnClick = function(self, button, down)
    if ( button == "RightButton" ) then
@@ -19,8 +17,10 @@ FishingBuddy.Minimap.Button_OnClick = function(self, button, down)
          UIDropDownMenu_Initialize(menu, FishingBuddy.Minimap.Menu_Initialize, "MENU");
          menu.point = "TOPRIGHT";
          menu.relativePoint = "CENTER";
-         ToggleDropDownMenu(1, nil, menu, "FishingBuddyMinimapButton", 0, 0);
+         ToggleDropDownMenu(1, nil, menu, self, 0, 0);
       end
+   elseif ( button ~= "LeftButton" ) then
+      return;
    elseif ( FishingBuddy.IsSwitchClick("MinimapClickToSwitch") ) then
       FishingBuddy.Command(FBConstants.SWITCH);
    else
@@ -28,99 +28,73 @@ FishingBuddy.Minimap.Button_OnClick = function(self, button, down)
    end
 end
 
-local function BeingDragged()
-   -- Thanks to Gello for this code
-   local xpos,ypos = GetCursorPosition();
-   local xmid,ymid = Minimap:GetCenter();
-   local scale = Minimap:GetEffectiveScale();
-
-   xpos = xmid-xpos/scale;
-   ypos = ypos/scale-ymid;
-
-   local ang = math.deg(math.atan2(ypos,xpos));
-   if ( ang < 0 ) then
-      ang = ang + 360;
-   end
-   FishingBuddy.SetSetting("MinimapButtonPosition", ang);
-   FishingBuddyMinimapButton_MoveButton();
-end
-
-FishingBuddy.Minimap.Button_OnDragStart = function(self, button)
-   self:SetScript("OnUpdate", BeingDragged);
-end
-
-FishingBuddy.Minimap.Button_OnDragStop = function(self, button)
-   self:SetScript("OnUpdate", nil);
-end
-
-FishingBuddyMinimapButton_MoveButton = function()
-   if ( FishingBuddy.IsLoaded() ) then
-      local where = FishingBuddy.GetSetting("MinimapButtonPosition");
-      local radius = FishingBuddy.GetSetting("MinimapButtonRadius");
-      FishingBuddyMinimapFrame:ClearAllPoints();
-      FishingBuddyMinimapFrame:SetPoint("CENTER", "Minimap", "CENTER",
-					 -(radius * cos(where)),
-					 radius * sin(where));
-   end
-end
-
 local function UpdateMinimap()
-   FishingBuddyMinimapButton_MoveButton();
-   local always = FishingBuddy.GetSettingBool("MinimapButtonAlways");
-   FishingBuddyMinimapFrame.sexyMapIgnore = always;
-   if ( always and SexyMap and SexyMap.UnregisterHoverButton ) then
-      SexyMap:UnregisterHoverButton(FishingBuddyMinimapFrame);
-   end
-   if ( FishingBuddy.GetSettingBool("MinimapButtonVisible") and
-        Minimap:IsVisible() ) then
-      FishingBuddyMinimapButton:EnableMouse(true);
-      FishingBuddyMinimapButton:Show();
-      FishingBuddyMinimapFrame:Show();
-   else
-      FishingBuddyMinimapButton:EnableMouse(false);
-      FishingBuddyMinimapButton:Hide();
-      FishingBuddyMinimapFrame:Hide();
-   end
-end
-
-FishingBuddy.Minimap.Button_OnEvent = function(self, event, ...)
-end
-
-FishingBuddy.Minimap.Button_OnEnter = function(self)
-   if ( GameTooltip.fbmmbfinished ) then
+   local button = LDBIcon:GetMinimapButton(ICON);
+   if ( not button ) then
       return;
    end
-   GameTooltip.fbmmbfinished = 1;
-   GameTooltip:SetOwner(FishingBuddyMinimapFrame, "ANCHOR_LEFT");
-   GameTooltip:AddLine(FBConstants.NAME);
-   local text = FishingBuddy.TooltipBody("MinimapClickToSwitch");
-   GameTooltip:AddLine(text,.8,.8,.8,1);
-   GameTooltip:Show();
-end
-
-FishingBuddy.Minimap.Button_OnLeave = function(self)
-   GameTooltip:Hide();
-   GameTooltip.fbmmbfinished = nil;
+   if ( FishingBuddy.GetSettingBool("MinimapButtonVisible") ) then
+      FishingBuddy_Player["MinimapIcon"].hide = nil;
+      LDBIcon:Show(ICON);
+   else
+      FishingBuddy_Player["MinimapIcon"].hide = true;
+      LDBIcon:Hide(ICON);
+   end
+   local always = FishingBuddy.GetSettingBool("MinimapButtonAlways") or nil;
+   if ( button.sexyMapIgnore ~= always ) then
+      button.sexyMapIgnore = always;
+      if ( SexyMap and SexyMap.RegisterHoverButton ) then
+         if ( always ) then
+            SexyMap:UnregisterHoverButton(button);
+         else
+            SexyMap:RegisterHoverButton(button);
+         end
+      end
+   end
 end
 
 FishingBuddy.Minimap.Menu_Initialize = function()
    FishingBuddy.MakeDropDown(FBConstants.CLICKTOSWITCH_ONOFF, "MinimapClickToSwitch");
 end
 
+local broker = LibStub("LibDataBroker-1.1"):NewDataObject(ICON, {
+   ["type"] = "launcher",
+   ["icon"] = "Interface\\LootFrame\\FishingLoot-Icon",
+   ["OnClick"] = FishingBuddy.Minimap.Button_OnClick,
+   ["OnTooltipShow"] = function(tooltip)
+      tooltip:AddLine(FBConstants.NAME);
+      tooltip:AddLine(FishingBuddy.TooltipBody("MinimapClickToSwitch"),.8,.8,.8,1);
+   end,
+});
+
 local MinimapEvents = {};
 MinimapEvents["VARIABLES_LOADED"] = function()
-   hooksecurefunc("ToggleMinimap", UpdateMinimap);
+   if ( LDBIcon:IsRegistered(ICON) ) then
+      return;
+   end
+   local settings = FishingBuddy_Player["Settings"];
+   if ( not FishingBuddy_Player["MinimapIcon"] ) then
+      FishingBuddy_Player["MinimapIcon"] = {
+         ["minimapPos"] = (180 - (settings["MinimapButtonPosition"] or FBConstants.DEFAULT_MINIMAP_POSITION)) % 360,
+      };
+      settings["MinimapButtonPosition"] = nil;
+      settings["MinimapButtonRadius"] = nil;
+   end
+   LDBIcon:Register(ICON, broker, FishingBuddy_Player["MinimapIcon"]);
+   if ( SexyMap and SexyMap.RegisterHoverButton ) then
+      local button = LDBIcon:GetMinimapButton(ICON);
+      hooksecurefunc(SexyMap, "RegisterHoverButton", function(self, frame)
+         if ( frame == button and button.sexyMapIgnore ) then
+            self:UnregisterHoverButton(frame);
+         end
+      end);
+   end
    UpdateMinimap();
 end;
 
 MinimapEvents[FBConstants.OPT_UPDATE_EVT] = UpdateMinimap;
 
-FishingBuddy.Minimap.OnLoad = function(self)
-   FishingBuddy.API.RegisterHandlers(MinimapEvents);
-end
-
-FishingBuddy.Minimap.OnEvent = function(self, event, ...)
-end
+FishingBuddy.API.RegisterHandlers(MinimapEvents);
 
 local function Slider_OnLoad(self, info)
    self.info = info;
@@ -134,7 +108,7 @@ local function Slider_OnLoad(self, info)
 end
 
 local function Slider_OnShow(self)
-   local where = FishingBuddy.GetSetting(self.info.setting);
+   local where = FishingBuddy_Player["MinimapIcon"].minimapPos;
    if (where) then
       self:SetValue(where);
       self.textfield:SetText(string.format(self.info.format, where));
@@ -144,8 +118,8 @@ end
 local function Slider_OnValueChanged(self)
    local where = self:GetValue();
    self.textfield:SetText(string.format(self.info.format, where));
-   FishingBuddy.SetSetting(self.info.setting, where);
-   FishingBuddyMinimapButton_MoveButton();
+   FishingBuddy_Player["MinimapIcon"].minimapPos = where;
+   LDBIcon:Refresh(ICON);
 end
 
 local sliders = {
@@ -154,14 +128,7 @@ local sliders = {
      ["min"] = 0,
      ["max"] = 360,
      ["rightextra"] = 32,
-     ["setting"] = "MinimapButtonPosition",
    },
-   { ["name"] = "MinimapRadSlider",
-     ["format"] = FBConstants.MINIMAPBUTTONRADIUS.." - %d",
-     ["min"] = 80,
-     ["max"] = 150,
-     ["rightextra"] = 32,
-     ["setting"] = "MinimapButtonRadius", },
 };
 
 for _,info in ipairs(sliders) do
