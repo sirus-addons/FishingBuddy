@@ -1,10 +1,10 @@
 ## Interface: 30300
 ## Title: Fishing Buddy
 ## Version: 0.9.8p1
-## Notes: |@Version: 3@|Help with fishing related tasks -- clothing, fish information, etc.
-## Notes-deDE: |@Version: 3@|Erleichtert das Angeln - Ausr\195\188stung und Fish-Infos
-## Notes-frFR: |@Version: 3@|Vous facilite la vie de pecheur. Informations sur les poissons, changement d'habits, etc.
-## Notes-esES: |@Version: 3@|Ayude con las tareas relacionadas pesca -- ropa, informaci\195\179n de los pescados
+## Notes: |@Version: 4@|Help with fishing related tasks -- clothing, fish information, etc.
+## Notes-deDE: |@Version: 4@|Erleichtert das Angeln - Ausr\195\188stung und Fish-Infos
+## Notes-frFR: |@Version: 4@|Vous facilite la vie de pecheur. Informations sur les poissons, changement d'habits, etc.
+## Notes-esES: |@Version: 4@|Ayude con las tareas relacionadas pesca -- ropa, informaci\195\179n de los pescados
 ## Author: Sutorix=AT=hotmail.com
 ## OptionalDeps: FB_Debugging, Outfitter, myAddOns, Titan, InfoBar
 ## SavedVariables: FishingBuddy_Info
@@ -19,6 +19,9 @@ localization.fr.lua
 localization.zhTW.lua
 localization.zhCN.lua
 Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Libs\LibCrayon-3.0\lib.xml
 Libs\LibBabble-Zone-3.0\lib.xml
 Libs\LibTourist-3.0\lib.xml
@@ -32,7 +35,7 @@ FishingLocationsFrame.xml
 FishingOutfitManager.xml
 FishingOutfitter.xml
 FishingGearManager.lua
-FishingBuddyMinimap.xml
+FishingBuddyMinimap.lua
 FishingExtravaganza.xml
 FishingWatcher.xml
 FishingSchools.lua
