@@ -174,7 +174,7 @@ local function BothLocationsChanged()
                   for fishid,count in pairs(fh[where]) do
                      local info = {};
                      info.id = fishid;
-                     info.text = FishingBuddy.StripRaw(ff[fishid][loc]);
+                     info.text = FishingBuddy.StripRaw(FishingBuddy.FishName(fishid));
                      info.count = count;
                      tinsert(fishsort, info);
                   end
@@ -208,7 +208,7 @@ local function SubZonesChanged()
             if ( fh[idx] ) then
                oneidx = idx;
                for fishid,count in pairs(fh[idx]) do
-                  uniquify[fishid] = FishingBuddy.StripRaw(ff[fishid][loc]);
+                  uniquify[fishid] = FishingBuddy.StripRaw(FishingBuddy.FishName(fishid));
                end
             end
          end

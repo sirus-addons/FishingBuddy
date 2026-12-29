@@ -41,7 +41,7 @@ Note:
 -- WARNING!!!
 -- DO NOT MAKE CHANGES TO THIS LIBRARY WITHOUT FIRST CHANGING THE LIBRARY_VERSION_MAJOR
 -- STRING (to something unique) OR ELSE YOU MAY BREAK OTHER ADDONS THAT USE THIS LIBRARY!!!
-local LIBRARY_VERSION_MAJOR = "Astrolabe-0.4"
+local LIBRARY_VERSION_MAJOR = "FishingBuddy-Astrolabe-0.4"
 local LIBRARY_VERSION_MINOR = tonumber(string.match("$Revision: 107 $", "(%d+)") or 1)
 
 if not DongleStub then error(LIBRARY_VERSION_MAJOR .. " requires DongleStub.") end
@@ -279,74 +279,33 @@ end
 -- for the specified unit, including changing the current map zoom (if needed).
 -- Map Zoom is returned to its previous setting before this function returns.
 --*****************************************************************************
-function Astrolabe:GetUnitPosition( unit, noMapChange )
-	local x, y = GetPlayerMapPosition(unit);
-	if ( x <= 0 and y <= 0 ) then
-		if ( noMapChange ) then
-			-- no valid position on the current map, and we aren't allowed
-			-- to change map zoom, so return
-			return;
-		end
-		local lastCont, lastZone = GetCurrentMapContinent(), GetCurrentMapZone();
-		SetMapToCurrentZone();
-		x, y = GetPlayerMapPosition(unit);
-		if ( x <= 0 and y <= 0 ) then
-			SetMapZoom(GetCurrentMapContinent());
-			x, y = GetPlayerMapPosition(unit);
-			if ( x <= 0 and y <= 0 ) then
-				-- we are in an instance or otherwise off the continent map
-				return;
-			end
-		end
-		local C, Z = GetCurrentMapContinent(), GetCurrentMapZone();
-		if ( C ~= lastCont or Z ~= lastZone ) then
-			SetMapZoom(lastCont, lastZone); -- set map zoom back to what it was before
-		end
-		return C, Z, x, y;
+function Astrolabe:GetMapSize(mapID)
+	if not mapID or mapID <= 0 then return end
+	local data = rawget(WorldMapSize, mapID)
+	if not data or data.parentContinent ~= mapID or data.zoneData then
+		local _, _, _, left, right, top, bottom = GetAreaMapInfo(mapID)
+		if not (left and right and top and bottom) or left == right or top == bottom then return end
+		data = { parentContinent = mapID, width = math.abs(left - right), height = math.abs(top - bottom) }
+		WorldMapSize[mapID] = data
 	end
-	return GetCurrentMapContinent(), GetCurrentMapZone(), x, y;
+	return data.width, data.height
 end
 
---*****************************************************************************
--- This function will do its utmost to retrieve some sort of valid position
--- for the specified unit, including changing the current map zoom (if needed).
--- However, if a monitored WorldMapFrame (See AstrolabeMapMonitor.lua) is
--- visible, then will simply return nil if the current zoom does not provide
--- a valid position for the player unit.  Map Zoom is returned to its previous
--- setting before this function returns, if it was changed.
---*****************************************************************************
+function Astrolabe:GetUnitPosition(unit)
+	local mapID = C_Map.GetBestMapForUnit(unit)
+	if not self:GetMapSize(mapID) then return end
+	local pos = C_Map.GetPlayerMapPosition(mapID, unit)
+	if not pos then return end
+	local x, y = pos.x, pos.y
+	if pos.GetXY then x, y = pos:GetXY() end
+	if x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 and (x ~= 0 or y ~= 0) then
+		return mapID, 0, x, y
+	end
+end
+
 function Astrolabe:GetCurrentPlayerPosition()
-	local x, y = GetPlayerMapPosition("player");
-	if ( x <= 0 and y <= 0 ) then
-		if ( self.WorldMapVisible ) then
-			-- we know there is a visible world map, so don't cause
-			-- WORLD_MAP_UPDATE events by changing map zoom
-			return;
-		end
-		local lastCont, lastZone = GetCurrentMapContinent(), GetCurrentMapZone();
-		SetMapToCurrentZone();
-		x, y = GetPlayerMapPosition("player");
-		if ( x <= 0 and y <= 0 ) then
-			SetMapZoom(GetCurrentMapContinent());
-			x, y = GetPlayerMapPosition("player");
-			if ( x <= 0 and y <= 0 ) then
-				-- we are in an instance or otherwise off the continent map
-				return;
-			end
-		end
-		local C, Z = GetCurrentMapContinent(), GetCurrentMapZone();
-		if ( C ~= lastCont or Z ~= lastZone ) then
-			SetMapZoom(lastCont, lastZone); --set map zoom back to what it was before
-		end
-		return C, Z, x, y;
-	end
-	return GetCurrentMapContinent(), GetCurrentMapZone(), x, y;
+	return self:GetUnitPosition("player")
 end
-
-
---------------------------------------------------------------------------------------------------------------
--- Working Table Cache System
---------------------------------------------------------------------------------------------------------------
 
 local tableCache = {};
 tableCache["__mode"] = "v";
@@ -373,7 +332,7 @@ end
 local minimapRotationEnabled = false;
 local minimapShape = false;
 
-local minimapRotationOffset = GetPlayerFacing();
+local minimapRotationOffset = GetPlayerFacing() or 0;
 
 
 local function placeIconOnMinimap( minimap, minimapZoom, mapWidth, mapHeight, icon, dist, xDist, yDist )
@@ -494,7 +453,7 @@ function Astrolabe:PlaceIconOnMinimap( icon, continent, zone, xPos, yPos )
 
 	minimapRotationEnabled = GetCVar("rotateMinimap") ~= "0"
 	if ( minimapRotationEnabled ) then
-		minimapRotationOffset = GetPlayerFacing();
+		minimapRotationOffset = GetPlayerFacing() or 0;
 	end
 
 	-- check Minimap Shape
@@ -573,7 +532,7 @@ do
 
 				minimapRotationEnabled = GetCVar("rotateMinimap") ~= "0"
 				if ( minimapRotationEnabled ) then
-					minimapRotationOffset = GetPlayerFacing();
+					minimapRotationOffset = GetPlayerFacing() or 0;
 				end
 
 				-- check current frame rate
@@ -699,7 +658,7 @@ do
 				local Minimap = self.Minimap;
 				minimapRotationEnabled = GetCVar("rotateMinimap") ~= "0"
 				if ( minimapRotationEnabled ) then
-					minimapRotationOffset = GetPlayerFacing();
+					minimapRotationOffset = GetPlayerFacing() or 0;
 				end
 
 				-- check current frame rate
@@ -846,7 +805,8 @@ function Astrolabe:PlaceIconOnWorldMap( worldMapFrame, icon, continent, zone, xP
 	argcheck(xPos, 6, "number");
 	argcheck(yPos, 7, "number");
 
-	local C, Z = GetCurrentMapContinent(), GetCurrentMapZone();
+	local C, Z = WorldMapFrame:GetMapID(), 0;
+	if C ~= continent or not self:GetMapSize(C) then return end
 	local nX, nY = self:TranslateWorldMapPosition(continent, zone, xPos, yPos, C, Z);
 
 	-- anchor and :Show() the icon if it is within the boundry of the current map, :Hide() it otherwise
@@ -924,14 +884,7 @@ function Astrolabe:OnUpdate( frame, elapsed )
 end
 
 function Astrolabe:OnShow( frame )
-	-- set the world map to a zoom with a valid player position
-	if not ( self.WorldMapVisible ) then
-		SetMapToCurrentZone();
-	end
-	local C, Z = Astrolabe:GetCurrentPlayerPosition();
-	if ( C and C >= 0 ) then
-		SetMapZoom(C, Z);
-	else
+	if not self:GetCurrentPlayerPosition() then
 		frame:Hide();
 		return
 	end
@@ -999,15 +952,7 @@ local function activate( newInstance, oldInstance )
 		local frame = CreateFrame("Frame");
 		newInstance.processingFrame = frame;
 
-		newInstance.ContinentList = { GetMapContinents() };
-		for C in pairs(newInstance.ContinentList) do
-			local zones = { GetMapZones(C) };
-			newInstance.ContinentList[C] = zones;
-			for Z in ipairs(zones) do
-				SetMapZoom(C, Z);
-				zones[Z] = GetMapInfo();
-			end
-		end
+		newInstance.ContinentList = {}
 	end
 	configConstants = nil -- we don't need this anymore
 

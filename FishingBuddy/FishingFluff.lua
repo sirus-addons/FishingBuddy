@@ -51,33 +51,25 @@ local havepet = 0;
 local ourpets = {};
 local petmap = {};
 
+local petnames = {};
 local function FindCurrentPet()
-   for sid,id in pairs(FishingPets) do
-      FishingPets[sid] = -1;
-   end
+   for sid in pairs(FishingPets) do FishingPets[sid] = -1; end
    havepet = 0;
-   local n = GetNumCompanions("CRITTER");
-   local pet = 0;
-   local getall = GetSettingBool(ALLZOMGPETS);
-   ourpets = {};
-   petmap = {};
-   for id=1,n do
-      local _, _, cSpellID, _, here = GetCompanionInfo("CRITTER", id);
-      if ( here ) then
-         pet = id;
-      end
-      local fishy = nil;
-      if ( FishingPets[cSpellID] ) then
-         FishingPets[cSpellID] = id;
-         fishy = true;
-      end
-      if (getall or fishy) then
+   local getall = FBGetSettingBool(ALLZOMGPETS);
+   ourpets, petmap, petnames = {}, {}, {};
+   for index=1,C_PetJournal.GetNumPets() do
+      local name, spellID, _, _, _, _, _, owned, petID = C_PetJournal.GetPetInfoByIndex(index);
+      if ( owned and petID and spellID and name and not petmap[spellID] ) then
          havepet = 1;
-         tinsert(ourpets, cSpellID);
-         petmap[cSpellID] = id;
+         if ( FishingPets[spellID] ) then FishingPets[spellID] = petID; end
+         if ( getall or FishingPets[spellID] ) then
+            tinsert(ourpets, spellID);
+            petmap[spellID] = petID;
+            petnames[spellID] = name;
+         end
       end
    end
-   return pet;
+   return C_PetJournal.GetSummonedPetID();
 end
 
 local function PetMenuSelected()
@@ -97,15 +89,13 @@ local function PetMenuSelected()
          cName = FBConstants.RANDOM;
          show = 4;
       else
-         local petid;
          for _,sid in pairs(ourpets) do
             if ( sid == pet ) then
-               petid = petmap[sid];
+               cName = petnames[sid];
                break;
             end
             show = show + 1;
          end
-         _, cName, _, _, _ = GetCompanionInfo("CRITTER", petid);
       end
       UIDropDownMenu_SetText(FishingFluffPetMenu, cName);
       UIDropDownMenu_SetSelectedValue(FishingFluffPetMenu, show);
@@ -129,8 +119,7 @@ local function PetMenuSetup()
    PetMenuConstant(NONE, PET_NONE, picked);
    PetMenuConstant(FBConstants.RANDOM, PET_RANDOM, picked);
    for _,sid in pairs(ourpets) do
-      local id = petmap[sid];
-      local cID, cName, cSpellID, icon, here = GetCompanionInfo("CRITTER", id);
+      local cName, cSpellID = petnames[sid], sid;
       local info = {};
       info.text = cName;
       info.func = function() FishingBuddy.SetSetting(PETSETTING, cSpellID); PetMenuSelected(); end;
@@ -141,68 +130,63 @@ end
 
 local FluffEvents = {};
 
-local resetID = nil;
-local resetPVP = nil;
-local resetPet = nil;
+local resetID, resetPVP, resetPet, summonedPet;
+
+local function RestoreFishingExtras()
+   if ( InCombatLockdown() ) then return end
+   if ( resetID ) then
+      local findid = FL:GetFindFishID();
+      if ( findid and select(3, GetTrackingInfo(findid)) ) then
+         SetTracking(findid, false);
+      end
+      resetID = nil;
+   end
+   if ( resetPVP ) then
+      if ( GetPVPDesired() == 0 ) then SetPVP(1); end
+      resetPVP = nil;
+   end
+   if ( summonedPet ) then
+      if ( C_PetJournal.GetSummonedPetID() == summonedPet and not (IsFlying() or IsMounted()) ) then
+         if ( resetPet and C_PetJournal.PetIsSummonable(resetPet) ) then
+            C_PetJournal.SummonPetByPetID(resetPet);
+         else
+            C_PetJournal.SummonPetByPetID(summonedPet);
+         end
+      end
+      resetPet, summonedPet = nil, nil;
+   end
+end
 
 FluffEvents[FBConstants.FISHING_ENABLED_EVT] = function()
-   if ( FishingBuddy.GetSettingBool("FishingFluff")) then
-      resetID = nil;
-      resetPVP = nil;
-      resetPet = nil;
-      if ( GetSettingBool("FindFish") ) then
-         local findid = FL:GetFindFishID();
-         if ( findid ) then
-            resetID = FL:GetTrackingID();
-            if ( resetID == findid ) then
-               resetID = nil;
-            else
-               SetTracking(findid);
-            end
-         end
+   if ( InCombatLockdown() or not FBGetSettingBool("FishingFluff") ) then return end
+   if ( GetSettingBool("FindFish") ) then
+      local findid = FL:GetFindFishID();
+      if ( findid and not select(3, GetTrackingInfo(findid)) ) then
+         resetID = findid;
+         SetTracking(findid, true);
       end
-      if ( GetSettingBool("TurnOffPVP") ) then
-         if (1 == GetPVPDesired() ) then
-            resetPVP = true;
-            SetPVP(0);
-         end
+   end
+   if ( GetSettingBool("TurnOffPVP") and GetPVPDesired() == 1 ) then
+      resetPVP = true;
+      SetPVP(nil);
+   end
+   local pet = FishingBuddy.GetSetting(PETSETTING);
+   if ( pet and pet ~= PET_NONE and not (IsFlying() or IsMounted()) ) then
+      local current = FindCurrentPet();
+      if ( pet == PET_RANDOM and #ourpets > 0 ) then
+         pet = ourpets[math.random(#ourpets)];
       end
-      if ( not (IsFlying() or IsMounted()) ) then
-         local nowpet = FishingBuddy.GetSetting(PETSETTING);
-         local pet = nowpet;
-         if ( pet == PET_RANDOM and #ourpets > 1 ) then
-            local idx = random(1, #ourpets);
-            pet = ourpets[idx];
-         elseif ( pet ~= PET_NONE) then
-            pet = FindCurrentPet();
-         end
-         if ( pet ~= nowpet and petmap[pet] ) then
-            resetPet = nowpet;
-            CallCompanion("CRITTER", petmap[pet]);
-         end
+      local id = petmap[pet];
+      if ( id and id ~= current and C_PetJournal.PetIsSummonable(id) ) then
+         resetPet, summonedPet = current, id;
+         C_PetJournal.SummonPetByPetID(id);
       end
    end
 end
 
-FluffEvents[FBConstants.FISHING_DISABLED_EVT] = function(started)
-   if ( resetID ) then
-      SetTracking(resetID);
-      resetID = nil;
-   end
-   if ( resetPVP ) then
-      SetPVP(1);
-      resetPVP = nil;
-   end
-   if ( resetPet ) then
-      if ( not (IsFlying() or IsMounted()) ) then
-         if ( petmap[resetPet] ) then
-            CallCompanion("CRITTER", petmap[resetPet]);
-         else
-            DismissCompanion("CRITTER");
-         end
-      end
-      resetPet = nil;
-   end
+FluffEvents[FBConstants.FISHING_DISABLED_EVT] = RestoreFishingExtras;
+FluffEvents["PLAYER_REGEN_ENABLED"] = function()
+   if ( not FishingBuddy.StartedFishing ) then RestoreFishingExtras(); end
 end
 
 local FluffOptions = {
@@ -222,6 +206,7 @@ local FluffOptions = {
       ["setup"] = PetMenuSelected,
       ["visible"] =
          function()
+            FindCurrentPet();
             return havepet;
          end,
       ["button"] = "FishingFluffPetMenuHolder",
@@ -245,13 +230,6 @@ local InvisibleOptions = {
 };
 
 FluffEvents["VARIABLES_LOADED"] = function(started)
-   local pet = FishingBuddy.GetSetting(PETSETTING);
-   FindCurrentPet();
-   if ( pet ~= PET_RANDOM and not petmap[pet] ) then
-      FishingBuddy.SetSetting(PETSETTING, PET_NONE); -- No pet
-      FishingBuddy.SetSetting(ALLZOMGPETS, 0);
-   end
-
    FishingBuddy.OptionsFrame.HandleOptions(GENERAL, nil, FluffOptions);
    FishingBuddy.OptionsFrame.HandleOptions(nil, nil, InvisibleOptions);
    local f = CreateFrame("FRAME", "FishingFluffPetMenuHolder");

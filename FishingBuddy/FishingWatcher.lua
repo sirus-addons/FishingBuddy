@@ -12,7 +12,6 @@ local zmex = FishingBuddy.ZoneMarkerEx;
 
 local ZoneFishingTime = 0;
 local TotalTimeFishing = 0;
-local CurLoc = GetLocale();
 
 local Crayon = LibStub("LibCrayon-3.0");
 local FL = LibStub("LibFishing-1.0");
@@ -205,6 +204,11 @@ local function HandleZoneChange()
    if ( not FishingBuddy.IsLoaded() ) then
       return;
    end
+   if ( FishingBuddy.StartedFishing ) then
+      local now = GetTime();
+      ZoneFishingTime = ZoneFishingTime + now - FishingBuddy.StartedFishing;
+      FishingBuddy.StartedFishing = now;
+   end
    FishingBuddy.currentFishies = {};
    FishingBuddy.WatchUpdate();
    TotalTimeFishing = TotalTimeFishing + ZoneFishingTime;
@@ -226,7 +230,8 @@ WatchEvents["SKILL_LINES_CHANGED"] = function()
    end
 end
 
-WatchEvents["SPELLCAST_STOP"] = function()
+WatchEvents["UNIT_SPELLCAST_CHANNEL_STOP"] = function(unit)
+   if ( unit ~= "player" ) then return end
    if ( FishingWatchFrame:IsVisible() ) then
       -- update the skill line if we have one
       if ( FishingBuddy.GetSettingBool("WatchCurrentSkill") ) then
@@ -269,7 +274,8 @@ end
 
 WatchEvents[FBConstants.LEAVING_EVT] = function()
    FishingBuddy.SetSetting("CaughtSoFar", caughtSoFar);
-   FishingBuddy.SetSetting("TotalTimeFishing", TotalTimeFishing + ZoneFishingTime);
+   local active = FishingBuddy.StartedFishing and (GetTime() - FishingBuddy.StartedFishing) or 0;
+   FishingBuddy.SetSetting("TotalTimeFishing", TotalTimeFishing + ZoneFishingTime + active);
 end
 
 local function Fix0(i)
@@ -318,7 +324,7 @@ local function WatchUpdate(justTime)
    local noshow = (not FishingBuddy.GetSettingBool("WatchFishies")) or
       (FishingBuddy.GetSettingBool("WatchOnlyWhenFishing") and not FL:IsFishingPole());
 
-   local reset = FishingBuddy.GetSetting("ResetWatcher");
+   local reset = tonumber(FishingBuddy.GetSetting("ResetWatcher"));
    if ( not reset or reset < 1 ) then
       ResetWatcherFrame(false);
       FishingBuddy.SetSetting("ResetWatcher", 1);
@@ -328,8 +334,6 @@ local function WatchUpdate(justTime)
    if ( zone == UNKNOWN ) then
       return;
    end
-
-   local zidx, sidx = FishingBuddy.AddZoneIndex(zone, subzone);
 
    if ( noshow ) then
       HideDraggerFrame();
@@ -343,6 +347,7 @@ local function WatchUpdate(justTime)
       return;
    end
 
+   local zidx, sidx = FishingBuddy.AddZoneIndex(zone, subzone);
    if ( not FishingWatchFrame:IsShown() ) then
       PlaceDraggerFrame();
       FishingWatchFrame:Show();
@@ -403,12 +408,12 @@ local function WatchUpdate(justTime)
       for fishid in pairs(fz[idx]) do
          local info = {};
          if ( not FishingBuddy_Info["HiddenFishies"][fishid] ) then
-            info.text = ff[fishid][loc];
+            info.text = FishingBuddy.FishName(fishid);
          end
          info.quality = ff[fishid].quality or 0;
          local itemTexture = ff[fishid].texture;
          local n = fz[idx][fishid];
-         if (string.find(itemTexture, basetexture)) then
+         if (type(itemTexture) == "string" and string.find(itemTexture, basetexture)) then
             if (string.find(itemTexture, goldtexture)) then
                info = goldcoins;
             elseif (string.find(itemTexture, silvertexture)) then
@@ -634,7 +639,7 @@ local function WatchMenu_Initialize()
       local ff = FishingBuddy_Info["Fishies"];
       for fishid in pairs(fz[idx]) do
          local info = {};
-         info.text = ff[fishid][CurLoc];
+         info.text = FishingBuddy.FishName(fishid);
          info.func = WatcherMakeToggle(fishid);
          info.checked = ( not FishingBuddy_Info["HiddenFishies"][fishid] );
          info.keepShownOnClick = 1;

@@ -63,16 +63,21 @@ local function ItemBonusPoints(item)
          match[2] = skillname.." %+(%d+)";
          -- Equip: Fishing skill increased by N.
          match[3] = skillname.."[%a%s]+(%d+)%.?$";
+         if ( GetLocale() == "ruRU" ) then
+            match[4] = "рыбной ловли на (%d+)";
+            match[5] = "%+(%d+) к навыку рыбной ловли";
+         end
       end
       FishingBuddyTooltip:ClearLines();
       FishingBuddyTooltip:SetHyperlink("item:"..item);
       for i=1,FishingBuddyTooltip:NumLines() do
          local mytext = getglobal("FishingBuddyTooltipTextLeft" .. i)
-         local bodyslot = mytext:GetText()
+         local bodyslot = mytext and mytext:GetText() or "";
          for _,pat in ipairs(match) do
             local _,_,bonus = string.find(bodyslot, pat);
             if ( bonus ) then
                points = points + bonus;
+               break;
             end
          end
       end
@@ -85,14 +90,15 @@ FishingBuddy.OutfitManager.ItemStylePoints = function(itemno, enchant)
    local points = 0;
    if ( itemno ) then
       if ( not enchant ) then
-         _,_, itemno, enchant = string.find(itemno, "^(%d+):(%d+)");
+         local id, bonus = tostring(itemno):match("^(%d+):(%d+)");
+         itemno, enchant = id or itemno, bonus;
       end
       itemno = tonumber(itemno);
       enchant = tonumber(enchant);
       if (Accessories[itemno]) then
          points = points + Accessories[itemno].score;
       else
-         if ( FL:IsFishingPole(itemno) ) then
+         if ( itemno and FL:IsFishingPole(itemno) ) then
             points = points + ItemBonusPoints(itemno);
          end
       end
@@ -118,7 +124,7 @@ local PoleCheck = nil;
 FishingBuddy.OutfitManager.WaitForUpdate =
    function(self)
       local hasPole = FL:IsFishingPole();
-      if ( hasPole == PoleCheck ) then
+      if ( hasPole == PoleCheck or GetTime() > self.deadline or InCombatLockdown() ) then
          FishingOutfitUpdateFrame:Hide();
          FishingBuddy.API.FishingMode("OutfitManager");
       end
@@ -126,6 +132,7 @@ FishingBuddy.OutfitManager.WaitForUpdate =
 
 local function CheckSwitch(topole)
    PoleCheck = topole;
+   FishingOutfitUpdateFrame.deadline = GetTime() + 5;
    FishingOutfitUpdateFrame:Show();
 end
 
@@ -138,6 +145,7 @@ end
 FishingBuddy.OutfitManager.HasManager = HasManager;
 
 FishingBuddy.OutfitManager.Switch = function(outfitname)
+   if ( InCombatLockdown() or UnitAffectingCombat("player") ) then return end
    if ( HasManager() ) then
       local outfitter = FishingBuddy.GetSetting("OutfitManager");
       if ( outfitter and OutfitManagers[outfitter] ) then
@@ -148,7 +156,7 @@ FishingBuddy.OutfitManager.Switch = function(outfitname)
          end
       end
    else
-      FishingBuddy.UIError(FBConstants.COMPATIBLE_SWITCHER);
+      FishingBuddy.Error(FBConstants.COMPATIBLE_SWITCHER);
    end
 end
 
@@ -204,10 +212,10 @@ local function SetOutfitManagerDisplay()
    end
 end
 
-local function ChooseManager(manager)
+local function ChooseManager(manager, loading)
    if ( manager and OutfitManagers[manager] ) then
       current_manager = manager;
-      if ( not OutfitManagers[manager].initialized ) then
+      if ( OutfitManagers[manager].Initialize and not OutfitManagers[manager].initialized ) then
          OutfitManagers[manager].Initialize();
          OutfitManagers[manager].initialized = 1;
       end
@@ -215,7 +223,7 @@ local function ChooseManager(manager)
          info.Choose(om == manager);
       end
       SetOutfitManagerDisplay();
-      FishingBuddy.SetSetting("OutfitManager", current_manager);
+      if ( not loading ) then FishingBuddy.SetSetting("OutfitManager", current_manager); end
       return true;
    end
 end
@@ -245,11 +253,11 @@ local function UpdateManagers()
             current_manager = "OutfitDisplayFrame";
          else
             -- no valid ones, use the default one
-            current_manager = "None";
+            current_manager = NONE_KEY;
          end
       end
    end
-   ChooseManager(current_manager);
+   ChooseManager(current_manager, true);
    -- in case we changed things (do we want/need to do this?)
    -- FishingBuddy.SetSetting("OutfitManager", current_manager);
 

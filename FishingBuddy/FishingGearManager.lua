@@ -34,131 +34,239 @@ local slotmap = {
    [""] = { },
 };
 
-local function tonil(s)
-   return s or "nil";
-end
-
+local TEMP = "FB_TEMP_OUTFIT";
 local lastOutfit;
-
 local gearframe = CreateFrame("Frame");
 gearframe:Hide();
-gearframe:SetScript("OnUpdate", function(self)
-   if ( self.state == 0 ) then
-      if ( FL:IsFishingPole() ) then
-         local icon, idxm1 = GetEquipmentSetInfoByName(self.name);
-         if ( not icon ) then
-            -- find the fishing icon
-            local iconIndex = 1;
-            for index=1,GetNumMacroIcons() do
-               if ( FBConstants.FISHINGTEXTURE == GetMacroItemIconInfo(index) ) then
-                  iconIndex = index;
+
+local function IsActive(value)
+   return value == true or value == 1;
+end
+
+local function IsFishingSet(name)
+   local ids = GetEquipmentSetItemIDs(name);
+   return ids and ids[16] and ids[16] > 0 and FL:IsFishingPole(ids[16]);
+end
+
+local function LocationKey(location)
+   if ( not location or location <= EQUIPMENT_SET_IGNORED_SLOT ) then return end
+   local player, bank, bags, void, slot, bag = EquipmentManager_UnpackLocation(location);
+   if ( not slot or bank or void ) then return end
+   if ( bags and bag ) then return GetContainerItemGUID(bag, slot); end
+   if ( player ) then return GetInventoryItemGUID("player", slot); end
+end
+
+local function HasSet(name)
+   local icon, id = GetEquipmentSetInfoByName(name);
+   if ( icon or id ) then return true end
+   for i=1,GetNumEquipmentSets() do
+      if ( GetEquipmentSetInfo(i) == name ) then return true end
+   end
+end
+
+local function SameSet(saved)
+   if ( saved.replaced ) then return false end
+   local icon, id, active = GetEquipmentSetInfoByName(saved.name);
+   if ( icon ~= saved.icon or id ~= saved.id ) then return false end
+   local items = GetEquipmentSetItemIDs(saved.name);
+   local locations = GetEquipmentSetLocations(saved.name);
+   if ( not items or not locations ) then return end
+   for slot=1,19 do
+      if ( (items[slot] or EQUIPMENT_SET_EMPTY_SLOT) ~= saved.items[slot] ) then return false end
+      if ( saved.keys[slot] ) then
+         local key = LocationKey(locations[slot]);
+         if ( not key ) then return end
+         if ( key ~= saved.keys[slot] ) then return false end
+      end
+   end
+   return true, IsActive(active);
+end
+
+gearframe:RegisterEvent("EQUIPMENT_SETS_CHANGED");
+gearframe:SetScript("OnEvent", function()
+   if ( lastOutfit and SameSet(lastOutfit) == false ) then lastOutfit.replaced = true; end
+end);
+
+local function OriginalEquipped(saved)
+   for slot=1,19 do
+      local item = saved.items[slot];
+      if ( item ~= EQUIPMENT_SET_IGNORED_SLOT ) then
+         local equipped = GetInventoryItemID("player", slot) or EQUIPMENT_SET_EMPTY_SLOT;
+         if ( item ~= equipped or (saved.keys[slot] and saved.keys[slot] ~= GetInventoryItemGUID("player", slot)) ) then
+            return false;
+         end
+      end
+   end
+   return true;
+end
+
+local function PrepareReturnSet(name, target, temporary)
+   local items;
+   if ( not temporary ) then
+      items = GetEquipmentSetItemIDs(name);
+      if ( not items ) then return end
+   end
+   local saved = { name = name, items = {}, keys = {}, temporary = temporary };
+   for slot=1,19 do
+      local item;
+      if ( temporary ) then item = GetInventoryItemID("player", slot); else item = items[slot]; end
+      saved.items[slot] = item or EQUIPMENT_SET_EMPTY_SLOT;
+      if ( item == EQUIPMENT_SET_IGNORED_SLOT ) then
+         if ( slot == 16 or slot == 17 or (target[slot] and target[slot] ~= EQUIPMENT_SET_IGNORED_SLOT) ) then return end
+      elseif ( item and item > 0 ) then
+         saved.keys[slot] = GetInventoryItemGUID("player", slot);
+         if ( not saved.keys[slot] ) then return end
+      end
+   end
+   if ( not OriginalEquipped(saved) ) then return end
+   if ( temporary ) then
+      EquipmentManagerClearIgnoredSlotsForSave();
+      SaveEquipmentSet(TEMP, FBConstants.FISHINGTEXTURE);
+   end
+   saved.icon, saved.id = GetEquipmentSetInfoByName(name);
+   if ( not saved.icon or not saved.id ) then return end
+   local same = SameSet(saved);
+   if ( same or (temporary and same == nil) ) then lastOutfit = saved; end
+   return same;
+end
+
+local function SaveCurrentSet(required, target)
+   if ( not target or (PaperDollEquipmentManagerPane and PaperDollEquipmentManagerPane:IsVisible()) ) then return end
+   local count = GetNumEquipmentSets();
+   if ( count + required > MAX_EQUIPMENT_SETS_PER_PLAYER ) then return end
+   if ( lastOutfit and lastOutfit.temporary ) then return true end
+   for i=1,count do
+      local name, _, _, active = GetEquipmentSetInfo(i);
+      if ( name and name ~= TEMP and IsActive(active) and PrepareReturnSet(name, target, false) ) then
+         return true;
+      end
+   end
+   if ( HasSet(TEMP) or count + required >= MAX_EQUIPMENT_SETS_PER_PLAYER ) then return end
+   return PrepareReturnSet(TEMP, target, true);
+end
+
+local function FindFishingGear()
+   local outfit, points = {}, {};
+   local bonus = FishingBuddy.OutfitManager.ItemBonusPoints;
+   for bag=BACKPACK_CONTAINER,NUM_BAG_SLOTS do
+      for pos=1,GetContainerNumSlots(bag) do
+         local link = GetContainerItemLink(bag, pos);
+         if ( link ) then
+            local _, item = FL:SplitLink(link);
+            local loc = select(9, GetItemInfo(link));
+            local pole = FL:IsFishingPole(link);
+            local score = item and bonus(item) or 0;
+            if ( item and (pole or score > 0) ) then
+               for _, slot in ipairs(slotmap[loc] or {}) do
+                  if ( slot >= 1 and slot <= 19 and slot ~= 17 and (slot == 16) == pole ) then
+                     if ( not points[slot] ) then
+                        local _, equipped = FL:SplitLink(GetInventoryItemLink("player", slot));
+                        points[slot] = pole and -1 or bonus(equipped);
+                     end
+                     if ( score > points[slot] ) then
+                        outfit[slot], points[slot] = link, score;
+                        break;
+                     end
+                  end
                end
             end
-            -- save the set
-            SaveEquipmentSet(self.name, iconIndex);
          end
       end
-      self.state = 1;
-   elseif ( self.state == 1 ) then
-      -- reset slot ignore flags
-      EquipmentManagerClearIgnoredSlotsForSave();
-      EquipmentManager_EquipSet("FB_TEMP_OUTFIT");
-      self.state = 2;
-   elseif ( self.state == 2 ) then
-      if ( not FL:IsFishingPole() ) then
-         local icon , idxm1 = GetEquipmentSetInfoByName("FB_TEMP_OUTFIT");
-         if ( icon ) then
-            DeleteEquipmentSet(idxm1+1);
-         end
-         self.state = 3;
-      end
-   elseif ( self.state == 3 ) then
-      local icon, idxm1 = GetEquipmentSetInfoByName("FB_TEMP_OUTFIT");
-      if ( not icon ) then
-         self.state = 4;
-      end
-   else
-      self:Hide();
    end
-end)
+   if ( outfit[16] ) then return outfit end
+end
 
-local function PrepGearFrame(name)
-   gearframe.name = name;
-   gearframe.state = 0;
+FishingBuddy.OutfitManager.FindFishingGear = FindFishingGear;
+
+local function StopWaiting()
+   gearframe:Hide();
+   gearframe.outfit, gearframe.name, gearframe.returning, gearframe.deadline = nil, nil, nil, nil;
+end
+
+local function WaitForSwitch(name, outfit, returning)
+   gearframe.name, gearframe.outfit, gearframe.returning = name, outfit, returning;
+   gearframe.deadline = GetTime() + 5;
    gearframe:Show();
 end
 
-local function GearManagerInitialize()
-   local _, name = FL:GetFishingSkillInfo();
-   if ( name ) then
-      local icon, idxm1 = GetEquipmentSetInfoByName(name);
-      if ( not icon ) then
-         -- Let's build a fishing outfit
-         -- but we actually have to equip the items for this to work
-         SaveEquipmentSet("FB_TEMP_OUTFIT", 1);
+gearframe:SetScript("OnUpdate", function(self)
+   if ( InCombatLockdown() or UnitAffectingCombat("player") or GetTime() > self.deadline ) then
+      StopWaiting();
+      return;
+   end
+   if ( self.returning ) then
+      if ( FL:IsFishingPole() or not OriginalEquipped(lastOutfit) ) then return end
+      local same, active = SameSet(lastOutfit);
+      if ( not same or not active ) then return end
+      if ( lastOutfit.temporary ) then DeleteEquipmentSet(TEMP); end
+      lastOutfit = nil;
+   elseif ( self.outfit ) then
+      for slot, link in pairs(self.outfit) do
+         local _, wanted = FL:SplitLink(link);
+         local _, actual = FL:SplitLink(GetInventoryItemLink("player", slot));
+         if ( wanted ~= actual ) then return end
+      end
+      if ( not HasSet(self.name) and FL:IsFishingPole() and
+           GetNumEquipmentSets() < MAX_EQUIPMENT_SETS_PER_PLAYER and
+           not (PaperDollEquipmentManagerPane and PaperDollEquipmentManagerPane:IsVisible()) ) then
+         EquipmentManagerClearIgnoredSlotsForSave();
          for slot=1,19 do
-            EquipmentManagerIgnoreSlotForSave(slot);
+            if ( not self.outfit[slot] ) then EquipmentManagerIgnoreSlotForSave(slot); end
          end
-         local ibp = FishingBuddy.OutfitManager.ItemBonusPoints;
-         -- find fishing gear
-         -- no affinity, check all bags
-         local outfit = {};
-         for bagID=NUM_BAG_SLOTS,BACKPACK_CONTAINER,-1 do
-            -- Make sure this isn't a quiver, those won't hold shit
-            local freeSlots, bagType = GetContainerNumFreeSlots(bagID);
-            if ( bagType == 0 ) then
-               for slotID=1,GetContainerNumSlots(bagID) do
-                  local link = GetContainerItemLink(bagID, slotID);
-                  if ( link ) then
-                     local _, flink, _ = FL:SplitLink(link);
-                     local b = ibp(flink);
-                     if ( b > 0 ) then
-                        local _, _, _, _, _, _, _, _, loc, _ = GetItemInfo(link);
-                        local found = false;
-                        for idx,slot in pairs(slotmap[loc]) do
-                           if ( not found ) then
-                              local le = GetInventoryItemLink("player", slot);
-                              if ( le ) then
-                                 _,le, _ = FL:SplitLink(le);
-                                 local be = ibp(le);
-                                 if (b > be ) then
-                                    found = true;
-                                    EquipItemByName("item:"..flink, slot);
-                                    EquipmentManagerUnignoreSlotForSave(slot);
-                                 end
-                              end
-                           end
-                        end
-                     end
-                  end
-               end  -- for slots
-            end -- if this is a bag than can hold anything
-         end  -- for bags
-         -- let's save this puppy
-         PrepGearFrame(name);
+         SaveEquipmentSet(self.name, FBConstants.FISHINGTEXTURE);
+         EquipmentManagerClearIgnoredSlotsForSave();
       end
+   elseif ( not FL:IsFishingPole() ) then
+      return;
    end
-end
+   StopWaiting();
+end);
 
-local function GearManagerSwitch(outfitName)
-   if ( FL:IsFishingPole() ) then
-      local name;
-      local set = GearManagerDialog.selectedSet;
-      if ( set ) then
-         name = set.name;
-      else
-         name, _, _ = GetEquipmentSetInfo(1);
-      end
-      EquipmentManager_EquipSet(name)
-   else
-      local _, name = FL:GetFishingSkillInfo();
-      local icon, idxm1 = GetEquipmentSetInfoByName(name);
-      if ( icon ) then
-          EquipmentManager_EquipSet(name);
-          return true;
+local function GearManagerSwitch()
+   if ( InCombatLockdown() or UnitAffectingCombat("player") or gearframe:IsShown() or UnitCastingInfo("player") ) then return end
+   local _, name = FL:GetFishingSkillInfo();
+   local pole = FL:IsFishingPole();
+   if ( lastOutfit ) then
+      local same = SameSet(lastOutfit);
+      if ( not same ) then
+         if ( same == false and not pole ) then lastOutfit = nil; end
+         FishingBuddy.Error(FBConstants.COMPATIBLE_SWITCHER);
+         return;
       end
    end
-   -- return nil;
+   if ( pole or (lastOutfit and not OriginalEquipped(lastOutfit)) ) then
+      local normal = lastOutfit and lastOutfit.name or (PaperDollEquipmentManagerPane and PaperDollEquipmentManagerPane.selectedSetName);
+      if ( not normal or normal == name or not GetEquipmentSetInfoByName(normal) or IsFishingSet(normal) or
+           (normal == TEMP and not (lastOutfit and lastOutfit.temporary)) ) then
+         FishingBuddy.Error(FBConstants.COMPATIBLE_SWITCHER);
+         return;
+      end
+      if ( lastOutfit ) then WaitForSwitch(normal, nil, true); end
+      EquipmentManager_EquipSet(normal);
+      return false;
+   end
+
+   local exists = HasSet(name);
+   if ( not exists and HasSet(FBConstants.NAME) and IsFishingSet(FBConstants.NAME) ) then
+      exists, name = true, FBConstants.NAME;
+   end
+   local outfit;
+   if ( not exists ) then outfit = FindFishingGear(); end
+   if ( (exists and not IsFishingSet(name)) or (not exists and not outfit) or
+        not SaveCurrentSet(exists and 0 or 1, outfit or GetEquipmentSetItemIDs(name)) ) then
+      FishingBuddy.Error(FBConstants.COMPATIBLE_SWITCHER);
+      return;
+   end
+   WaitForSwitch(name, outfit, false);
+   if ( exists ) then
+      EquipmentManager_EquipSet(name);
+   else
+      for slot, link in pairs(outfit) do
+         if ( InCombatLockdown() or UnitAffectingCombat("player") ) then break end
+         EquipItemByName(link, slot);
+      end
+   end
+   return true;
 end
 
 local function OutfitPoints(outfit)
@@ -167,19 +275,21 @@ local function OutfitPoints(outfit)
    if ( outfit )then
       local isp = FishingBuddy.OutfitManager.ItemStylePoints;
       local ibp = FishingBuddy.OutfitManager.ItemBonusPoints;
-      local items = GetEquipmentSetLocations(outfit);
-      for slot,loc in pairs(items) do
-         local player, bank, bags, slot, bag = EquipmentManager_UnpackLocation(loc);
-         local link;
-         if ( not bags ) then -- and (player or bank) 
-            link = GetInventoryItemLink("player", slot);
-         else -- bags
-            link = GetContainerItemLink(bag, slot);
-         end
-         if ( link ) then
-            _, link, _ = FL:SplitLink(link);
-            sp = sp + isp(link);
-            bp = bp + ibp(link);
+      local items = GetEquipmentSetLocations(outfit) or {};
+      for _, loc in pairs(items) do
+         if ( loc > 0 ) then
+            local player, bank, bags, void, slot, bag = EquipmentManager_UnpackLocation(loc);
+            local link;
+            if ( bags and not void and slot and bag ) then
+               link = GetContainerItemLink(bag, slot);
+            elseif ( (player or bank) and not void and slot ) then
+               link = GetInventoryItemLink("player", slot);
+            end
+            local _, item = FL:SplitLink(link);
+            if ( item ) then
+               sp = sp + isp(item);
+               bp = bp + ibp(item);
+            end
          end
       end
    end
@@ -188,8 +298,8 @@ end
 
 local function Patch_GearSetButton_OnEnter(self)
    local _, name = FL:GetFishingSkillInfo();
-   if ( self.name and self.name == name ) then
-      local bp, sp = OutfitPoints(name)
+   if ( self.name and (self.name == name or self.name == FBConstants.NAME) ) then
+      local bp, sp = OutfitPoints(self.name)
       if ( bp >= 0 ) then
          bp = "+"..bp;
       else
@@ -198,7 +308,7 @@ local function Patch_GearSetButton_OnEnter(self)
       end
       bp = name.." "..bp;
       local pstring;
-      if ( points == 1 ) then
+      if ( sp == 1 ) then
          pstring = FBConstants.POINT;
       else
          pstring = FBConstants.POINTS;
@@ -207,9 +317,11 @@ local function Patch_GearSetButton_OnEnter(self)
       GameTooltip:Show();
    end
 end
-hooksecurefunc("GearSetButton_OnEnter", Patch_GearSetButton_OnEnter);
+if ( GearSetButton_OnEnter ) then
+   hooksecurefunc("GearSetButton_OnEnter", Patch_GearSetButton_OnEnter);
+end
 
 FishingBuddy.OutfitManager.RegisterManager(EQUIPMENT_MANAGER,
-                                              GearManagerInitialize,
+                                              nil,
                                               function(useme) end,
                                               GearManagerSwitch);
