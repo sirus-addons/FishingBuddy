@@ -220,7 +220,7 @@ FishingTranslations["enUS"] = {
 
 FishingTranslations["enUS"].SWITCH_HELP = {
       "|c#GREEN#/fb #SWITCH#|r",
-      "    swap outfits (if OutfitDisplayFrame or Outfitter is available)",
+      "    swap outfits using the selected equipment manager. If no fishing set exists, one is created from available gear.",
 };
 FishingTranslations["enUS"].WATCHER_HELP = {
       "|c#GREEN#/fb #WATCHER#|r [|c#GREEN##WATCHER_LOCK#|r or |c#GREEN##WATCHER_UNLOCK#|r or |c#GREEN##RESET#|r]",

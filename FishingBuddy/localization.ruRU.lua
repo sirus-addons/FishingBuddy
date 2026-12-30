@@ -212,7 +212,7 @@ FishingTranslations["ruRU"] = {
 
 FishingTranslations["ruRU"].SWITCH_HELP = {
       "|c#GREEN#/fb #SWITCH#|r",
-      "    переключение между наборами снаряжения (если доступны OutfitDisplayFrame или Outfitter)",
+      "    смена снаряжения через выбранный в настройках менеджер. Если рыболовного комплекта нет, он будет создан из доступных вещей.",
 };
 FishingTranslations["ruRU"].WATCHER_HELP = {
       "|c#GREEN#/fb #WATCHER#|r [|c#GREEN##WATCHER_LOCK#|r or |c#GREEN##WATCHER_UNLOCK#|r or |c#GREEN##RESET#|r]",

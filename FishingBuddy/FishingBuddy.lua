@@ -86,6 +86,10 @@ local FISHINGLURES = {
       ["s"] = 100,
       ["d"] = 10,
    },
+   { id = 62673, n = "Feathered Lure", b = 100, s = 100, d = 10 },
+   { id = 68049, n = "Heat-Treated Spinning Lure", b = 150, s = 250, d = 5 },
+   { id = 67404, n = "Glass Fishing Bobber", b = 15, s = 1, d = 10 },
+   { id = 88710, n = "Nat's Hat", b = 150, s = 100, d = 10, w = true },
    {  ["id"] = 46006,
       ["n"] = "Glow Worm",       		 		  -- 100 for 60 minutes
       ["b"] = 100,
@@ -319,7 +323,7 @@ local LastLure = nil;
 local LastUsed = nil;
 local Recasting = 0;
 
-local gotSetupDone = false;
+local settingsReady = false;
 local playerName = nil;
 local realmName = nil;
 
@@ -435,7 +439,7 @@ local function RegisterHandlers(handlers)
          end
       end
       tinsert(event_handlers[evt], func);
-      if ( not fake ) then
+      if ( not fake and not FishingBuddyRoot:IsEventRegistered(evt) ) then
          -- register the event, if we haven't already
          if ( FishingBuddy.StartedFishing and not reg_events[evt] ) then
             handlerframe:RegisterEvent(evt);
@@ -567,7 +571,7 @@ local function initmappings()
             for s=1,count,1 do
                zidm = zmto(zidx, s);
                local sz = FishingBuddy.SubZones[zidm];
-               subzonemapping[zidx][sz] = s;
+               if ( sz ) then subzonemapping[zidx][sz] = s; end
             end
          end
       end
@@ -616,13 +620,7 @@ local function AddZoneIndex(zone, subzone, marker)
       FishingBuddy.Debug("AddZoneIndex "..zone);
    end
    local zidx, sidx = GetZoneIndex(zone, subzone);
-   local loczone;
-   if ( BL[zone] ) then
-      loczone = BZ[zone];
-   else
-      loczone = zone;
-      zone = BZR[zone] or zone;
-   end
+   if ( not BL[zone] ) then zone = BZR[zone] or zone; end
    if (not zone) then
       zone = UNKNOWN;
    end
@@ -632,7 +630,7 @@ local function AddZoneIndex(zone, subzone, marker)
       zonemapping[zone] = zidx;
       -- keep sort helpers up to date
       if ( FishingBuddy.SortedZones ) then
-         tinsert(FishingBuddy.SortedZones, loczone);
+         tinsert(FishingBuddy.SortedZones, zone);
          table.sort(FishingBuddy.SortedZones);
       end
    end
@@ -664,11 +662,11 @@ local function AddZoneIndex(zone, subzone, marker)
    end
    -- keep sort helpers up to date
    if ( newsubzone ) then
-      if ( not FishingBuddy.SortedByZone[loczone] ) then
-         FishingBuddy.SortedByZone[loczone] = {};
+      if ( not FishingBuddy.SortedByZone[zone] ) then
+         FishingBuddy.SortedByZone[zone] = {};
       end
-      tinsert(FishingBuddy.SortedByZone[loczone], subzone);
-      table.sort(FishingBuddy.SortedByZone[loczone]);
+      tinsert(FishingBuddy.SortedByZone[zone], subzone);
+      table.sort(FishingBuddy.SortedByZone[zone]);
 
       if ( not FishingBuddy.UniqueSubZones[subzone] ) then
          FishingBuddy.UniqueSubZones[subzone] = 1;
@@ -704,7 +702,7 @@ local function SetFishingLevel(skillcheck, zone, subzone, fishid)
       skillcheck = skill + mods;
    end
    if ( skillcheck > 0 ) then
-      if ( not fs[idx] or skillcheck < fs[idx] ) then
+      if ( fs[idx] == 0 or skillcheck < fs[idx] ) then
          fs[idx] = skillcheck;
       end
       if ( fishid ) then
@@ -720,16 +718,21 @@ local function SetFishingLevel(skillcheck, zone, subzone, fishid)
 end
 
 local CurLoc = GetLocale();
+function FishingBuddy.FishName(id)
+   local fish = FishingBuddy_Info.Fishies[id];
+   return (fish and fish[CurLoc]) or GetItemInfo(id) or (fish and fish.enUS) or ("#"..id);
+end
+
 local function AddFishie(color, id, name, zone, subzone, texture, quantity, quality, level, it, st)
-   if ( id and not FishingBuddy_Info["Fishies"][id] ) then
+   id = tonumber(id);
+   quantity = tonumber(quantity) or 1;
+   if ( not id or id <= 0 or quantity <= 0 or not name or name == "" ) then return end
+   if ( not FishingBuddy_Info["Fishies"][id] ) then
       if ( not color ) then
-         local _,_,_,hex = GetItemQualityColor(quality);
-         _,_,color = string.find(hex, "|c(%a+)");
+         local _,_,_,hex = GetItemQualityColor(quality or 1);
+         color = hex and hex:match("(%x%x%x%x%x%x%x%x)");
       end
       FishingBuddy_Info["Fishies"][id] = { };
-      FishingBuddy_Info["Fishies"][id][CurLoc] = name;
-      FishingBuddy_Info["Fishies"][id].texture = texture;
-      FishingBuddy_Info["Fishies"][id].quality = quality;
       if ( color ~= "ffffffff" ) then
          FishingBuddy_Info["Fishies"][id].color = color;
       end
@@ -738,12 +741,12 @@ local function AddFishie(color, id, name, zone, subzone, texture, quantity, qual
          FishingBuddy.FishSort(FishingBuddy.SortedFishies, true);
       end
    end
-   if ( name and not FishingBuddy_Info["Fishies"][id][CurLoc] ) then
-      FishingBuddy_Info["Fishies"][id][CurLoc] = name;
-   end
-   -- Currently, only quest items have matching itemType and subType values
+   local fish = FishingBuddy_Info.Fishies[id];
+   fish[CurLoc] = name;
+   if ( texture ) then fish.texture = texture; end
+   if ( quality ) then fish.quality = quality; end
    if ( it and st ) then
-      FishingBuddy_Info["Fishies"][id].quest = (it == st);
+      fish.quest = (it == st);
    end
 
    if ( not zone ) then
@@ -868,7 +871,7 @@ local function IsRareFish(id, forced)
 end
 
 local function IsQuestFish(id)
-   if ( FishingBuddy_Info["Fishies"][id].quest or QuestItems[id] ) then
+   if ( QuestItems[id] or (FishingBuddy_Info["Fishies"][id] and FishingBuddy_Info["Fishies"][id].quest) ) then
       return true;
    end
    -- return nil;
@@ -914,7 +917,7 @@ local function InventoryLures()
             end
          end
          -- get the name so we can check enchants
-         lure.n,_,_,_,_,_,_,_,_,_ = GetItemInfo(id);
+         lure.n = GetItemInfo(id) or lure.n;
       end
    end
  end
@@ -934,8 +937,10 @@ FishingBuddy.DumpLures = function()
    end
 end
 
+local overrideUntil;
 local function ResetFBButton()
-   if (OverrideOn) then
+   if ( OverrideOn and not InCombatLockdown() ) then
+      overrideUntil = nil;
       FB_FishingButton:Hide();
       ClearOverrideBindings(FB_FishingButton);
       OverrideOn = false;
@@ -943,6 +948,7 @@ local function ResetFBButton()
 end
 
 local function PostCastUpdate()
+   if ( overrideUntil and GetTime() < overrideUntil ) then return end
    local stop = true;
    if ( not InCombatLockdown() ) then
       ResetFBButton();
@@ -964,13 +970,22 @@ FishingBuddy.PostCastUpdate = PostCastUpdate;
 
 local function HideAwayAll(self, button, down)
    if ( OverrideOn ) then
+      overrideUntil = nil;
       FishingBuddy_PostCastUpdateFrame:Show();
    end
 end
 
 -- create a secure button to activate fishing
 local function CreateFishingButton()
-   local btn = CreateFrame("Button", "FB_FishingButton", UIParent, "SecureActionButtonTemplate");
+   if ( InCombatLockdown() or FB_FishingButton ) then return end
+   local btn = CreateFrame("Button", "FB_FishingButton", UIParent, "SecureActionButtonTemplate,SecureHandlerStateTemplate");
+   btn:SetAttribute("_onstate-combat", [[
+      if newstate == "combat" then
+         self:ClearBindings()
+         self:Hide()
+      end
+   ]]);
+   RegisterStateDriver(btn, "combat", "[combat] combat; none");
    btn:SetPoint("LEFT", UIParent, "RIGHT", 10000, 0);
    btn:SetFrameStrata("LOW");
    btn:EnableMouse(true);
@@ -1110,7 +1125,7 @@ local function UpdateLure()
             end
          end
       end
-      if ( DoLure ) then
+      if ( DoLure and GetItemCount(DoLure.id) > 0 ) then
          -- if the pole has an enchantment, we can assume it's got a lure on it (so far, anyway)
          -- remove the main hand enchantment (since it's a fishing pole, we know what it is)
          local startTime, duration, enable = GetItemCooldown(DoLure.id);
@@ -1129,20 +1144,24 @@ end
 local CaptureEvents = {};
 CaptureEvents["LOOT_OPENED"] = function()
    IsLooting = true;
-   if ( IsFishingLoot()) then
+   if ( settingsReady and IsFishingLoot() ) then
       local zone, subzone = GetZoneInfo();
-      for index = 1, GetNumLootItems(), 1 do
-         if (LootSlotIsItem(index)) then
--- lootIcon, lootName, lootQuantity, rarity, locked = GetLootSlotInfo(index)
--- itemName, itemLink, itemRarity, itemLevel, itemMinLevel, itemType, itemSubType, itemStackCount,itemEquipLoc, itemTexture = GetItemInfo(itemID or "itemString" or "itemName" or "itemLink") ;
+      for index = 1, GetNumLootItems() do
+         if ( GetLootSlotType(index) == LOOT_SLOT_ITEM ) then
             local texture, fishie, quantity, quality = GetLootSlotInfo(index);
             local link = GetLootSlotLink(index);
-            local nm,_,_,_,it,st,_,el,_,il = FL:GetItemInfo(link);
+            if ( not link and fishie and fishie ~= "" ) then
+               local item, cached, _, _, _, _, _, _, _, icon = GetItemInfo(fishie);
+               if ( item == fishie and (not texture or texture == icon) ) then link = cached; end
+            end
             local color, id, name = FL:SplitFishLink(link);
-            AddFishie(color, id, name, zone, subzone, texture, quantity, quality, nil, it, st);
-            SetFishingLevel(nil, zone, subzone, id);
-            if (quality == 0 and FL:IsMissedFish(id)) then
-               DoEscaped = 1;
+            if ( id and id > 0 and quantity and quantity > 0 and name and name ~= "" ) then
+               local _, _, _, _, it, st = FL:GetItemInfo(link);
+               AddFishie(color, id, name, zone, subzone, texture, quantity, quality, nil, it, st);
+               SetFishingLevel(nil, zone, subzone, id);
+               if ( quality == 0 and FL:IsMissedFish(id) ) then
+                  DoEscaped = 1;
+               end
             end
          end
       end
@@ -1168,6 +1187,16 @@ StatusEvents["SKILL_LINES_CHANGED"] = function()
    InventoryLures();
 end
 
+StatusEvents["BAG_UPDATE_DELAYED"] = function()
+   if ( FishingBuddy.StartedFishing ) then InventoryLures(); end
+end
+
+StatusEvents["UNIT_SPELLCAST_CHANNEL_START"] = function(unit, name)
+   if ( unit == "player" and name == select(2, FL:GetFishingSkillInfo()) and not FL:OnFishingBobber() ) then
+      if ( FL:IsFishingPool() ) then FL:SaveTooltipText(); end
+   end
+end
+
 StatusEvents["UNIT_SPELLCAST_START"] = function(arg1)
    if ( arg1 == "player" ) then
       Recasting = 0;
@@ -1180,6 +1209,7 @@ StatusEvents["PLAYER_REGEN_DISABLED"] = function()
 end
 
 StatusEvents["PLAYER_REGEN_ENABLED"] = function()
+   CreateFishingButton();
    ResetFBButton();
 end
 
@@ -1192,23 +1222,14 @@ StatusEvents["UNIT_AURA"] = function(arg1)
    end
 end
 
-local fishingace_loaded = nil;
 local function IsFishingAceLoaded()
-   if ( fishingace_loaded == nil ) then
-      _, _, _, fishingace_loaded, _, _, _ = GetAddOnInfo("FishingAce");
-      if ( not fishingace_loaded ) then
-         fishingace_loaded = false;
-      end
-   end
-   if ( fishingace_loaded ) then
-      return FishingAce:IsActive();
-   end
-   -- return nil;
+   return IsAddOnLoaded("FishingAce") and FishingAce and FishingAce.IsActive and FishingAce:IsActive();
 end
 
 local function NormalHijackCheck()
-   if ( not IsLooting and not AddingLure and not InCombatLockdown() and not IsFishingAceLoaded() and
-       FishingBuddy.GetSettingBool("EasyCast") and CastingKeys() and FL:IsFishingPole() ) then
+   if ( settingsReady and not IsLooting and not AddingLure and not InCombatLockdown() and not IsFishingAceLoaded() and
+       FB_FishingButton and FishingBuddy.IsLoaded() and FishingBuddy.GetSettingBool("EasyCast") and
+        CastingKeys() and FL:GetFishingSkillInfo() and FL:IsFishingPole() ) then
       return true;
    end
 end
@@ -1232,7 +1253,10 @@ local function CentralCasting()
       end
       InvokeFishing();
    end
-   SetOverrideBindingClick(FB_FishingButton, true, "BUTTON2", "FB_FishingButton");
+   FB_FishingButton:Show();
+   SetOverrideBindingClick(FB_FishingButton, true, "BUTTON2", "FB_FishingButton", "RightButton");
+   overrideUntil = GetTime() + 0.8;
+   FishingBuddy_PostCastUpdateFrame:Show();
    OverrideOn = true;
 end
 
@@ -1255,7 +1279,7 @@ local function WF_OnMouseDown(...)
 end
 
 local function UIError_AddMessage( o, msg, a, r, g, b, hold )
-   if ( msg and FL:IsFishingPole() and FishingBuddy.GetSettingBool("EasyLures") ) then
+   if ( type(msg) == "string" and FL:IsFishingPole() and FishingBuddy.GetSettingBool("EasyLures") ) then
       -- if the fish gets away, try adding a lure
       if ( msg == ERR_FISH_ESCAPED ) then
          DoEscaped = 1; -- doesn't happen after 3.1
@@ -1281,10 +1305,8 @@ local function UIError_AddMessage( o, msg, a, r, g, b, hold )
             -- if we can't get there, don't waste a lure
             -- FindNextLure looks for a bonus bigger than the one we're asking for
             -- so ask for one less than we really want
-            DoLure = FindNextLure(needed - skill + 94, 0);
-            if ( not DoLure ) then
-               DoLure = FindNextLure(needed - skill - 1, 0);
-            end
+            LureState = FindNextLure(needed - skill + 94, 0) or FindNextLure(needed - skill - 1, 0) or 0;
+            DoLure = lureinventory[LureState];
          end
       end
    end
@@ -1298,7 +1320,7 @@ FishingBuddy.GetFishie = function(fishid)
              fi.color,
              fi.quantity,
              fi.quality,
-             fi[CurLoc],
+             FishingBuddy.FishName(fishid),
              fi.quest;
    end
 end
@@ -1311,7 +1333,7 @@ FishingBuddy.GetFishieRaw = function(fishid)
              fi.color,
              fi.quantity,
              fi.quality,
-             fi[CurLoc],
+             FishingBuddy.FishName(fishid),
              fi.quest;
    end
 end
@@ -1348,13 +1370,15 @@ local function StartFishingMode()
 end
 
 local function StopFishingMode()
-   if ( FishingBuddy.StartedFishing ) then
-      FishingBuddy.EnhanceFishingSounds(false);
-      FishingBuddy.WatchUpdate();
-      EventRegistration(false);
-      RunHandlers(FBConstants.FISHING_DISABLED_EVT, FishingBuddy.StartedFishing);
-      FishingBuddy.StartedFishing = nil;
-   end
+   if ( not FishingBuddy.StartedFishing ) then return end
+   ResetFBButton();
+   AddingLure, DoLure, DoEscaped, IsLooting = false, nil, nil, false;
+   ClearTooltipText();
+   FishingBuddy.EnhanceFishingSounds(false);
+   EventRegistration(false);
+   RunHandlers(FBConstants.FISHING_DISABLED_EVT, FishingBuddy.StartedFishing);
+   FishingBuddy.StartedFishing = nil;
+   FishingBuddy.WatchUpdate();
    if ( resetClickToMove ) then
       -- Re-enable Click-to-Move if we changed it
       SetCVar("autointeract", "1");
@@ -1367,6 +1391,7 @@ local function StopFishingMode()
 end
 
 local function FishingMode()
+   if ( not settingsReady or not FishingBuddy.IsLoaded() ) then return end
    if ( FL:IsFishingPole() ) then
       StartFishingMode();
    else
@@ -1395,6 +1420,18 @@ FishingBuddy.TrapWorldMouse = TrapWorldMouse;
 
 local function OptionsUpdate(changed)
    FL:WatchBobber(FishingBuddy.GetSettingBool("WatchBobber"));
+   if ( FishingBuddy.StartedFishing ) then
+      FishingBuddy.EnhanceFishingSounds(FishingBuddy.GetSettingBool("EnhanceFishingSounds"));
+      if ( FishingBuddy.GetSettingBool("AutoLoot") ) then
+         if ( GetCVar("autoLootDefault") ~= "1" ) then
+            resetAutoLoot = true;
+            SetCVar("autoLootDefault", "1");
+         end
+      elseif ( resetAutoLoot ) then
+         SetCVar("autoLootDefault", "0");
+         resetAutoLoot = nil;
+      end
+   end
    RunHandlers(FBConstants.OPT_UPDATE_EVT, changed);
 end
 FishingBuddy.OptionsUpdate = OptionsUpdate;
@@ -1589,12 +1626,11 @@ FishingBuddy.OnEvent = function(self, event, ...)
       -- reset the fishing sounds, if we need to
       RunHandlers(FBConstants.LOGOUT_EVT);
       StopFishingMode();
+      RunHandlers(FBConstants.LEAVING_EVT);
       FishingBuddy.SavePlayerInfo();
    elseif ( event == "SPELLS_CHANGED" ) then
       -- need to wait until here, since some things depend on the name of the fishing skill
       FishingMode();
-      -- only do this the first time
-      self:UnregisterEvent("SPELLS_CHANGED");
    elseif ( event == "VARIABLES_LOADED" ) then
       local _, name = FL:GetFishingSkillInfo();
       FishingBuddy.Initialize();
@@ -1607,25 +1643,37 @@ FishingBuddy.OnEvent = function(self, event, ...)
    elseif ( event == "PLAYER_ENTERING_WORLD" ) then
       IsZoning = nil;
 --    DumpZoneEvents();
-      EventRegistration(true);
+      FishingMode();
+      if ( FishingBuddy.StartedFishing ) then EventRegistration(true); end
       self:RegisterEvent("ITEM_LOCK_CHANGED");
       self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED");
    elseif ( event == "PLAYER_LEAVING_WORLD") then
+      ResetFBButton();
       RunHandlers(FBConstants.LEAVING_EVT);
       IsZoning = 1;
       EventRegistration(false);
       self:UnregisterEvent("ITEM_LOCK_CHANGED");
       self:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED");
    end
-   FishingBuddy.Extravaganza.IsTime(true);
+   if ( event == "PLAYER_ENTERING_WORLD" and settingsReady ) then
+      FishingBuddy.Extravaganza.IsTime(true);
+   end
    RunHandlers(event, ...);
    RunHandlers("*", ...);
+   if ( event == "VARIABLES_LOADED" ) then
+      settingsReady = true;
+      FishingMode();
+   end
 end
 
 FishingBuddy.OnLoad = function(self)
    self:RegisterEvent("PLAYER_ENTERING_WORLD");
    self:RegisterEvent("PLAYER_LEAVING_WORLD");
 
+   self:RegisterEvent("LOOT_OPENED");
+   self:RegisterEvent("LOOT_CLOSED");
+   self:RegisterEvent("PLAYER_REGEN_DISABLED");
+   self:RegisterEvent("PLAYER_REGEN_ENABLED");
    self:RegisterEvent("PLAYER_LOGIN");
    self:RegisterEvent("PLAYER_LOGOUT");
    self:RegisterEvent("SPELLS_CHANGED");
@@ -1688,7 +1736,7 @@ end
 
 local efsv = nil;
 FishingBuddy.EnhanceFishingSounds = function(enhance)
-   if ( FishingBuddy.GetSettingBool("EnhanceFishingSounds") ) then
+   if ( efsv or FishingBuddy.GetSettingBool("EnhanceFishingSounds") ) then
       if ( enhance ) then
          local mv = tonumber(GetCVar("Sound_MasterVolume"));
          local mu = tonumber(GetCVar("Sound_MusicVolume"));

@@ -59,7 +59,7 @@ FishingBuddy.GetSetting = GetSetting;
 
 local function GetSettingBool(setting)
    local val = GetSetting(setting);
-   return val == 1;
+   return val == 1 or val == true;
 end
 FishingBuddy.GetSettingBool = GetSettingBool;
 
@@ -159,7 +159,7 @@ local function CheckButton_OnClick(button, quiet)
          value = 0;
       end
       if ( not quiet ) then
-         if ( value ) then
+         if ( value == 1 ) then
             PlaySound("igMainMenuOptionCheckBoxOn");
          else
             PlaySound("igMainMenuOptionCheckBoxOff");
@@ -426,7 +426,7 @@ local function showallbuttons()
          if ( button.visible ) then
             showit = button.visible();
          end
-         if ( showit ) then
+         if ( showit and showit ~= 0 ) then
             button:Show();
          else
             button:Hide();

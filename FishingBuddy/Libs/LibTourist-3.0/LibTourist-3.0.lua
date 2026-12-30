@@ -3536,64 +3536,21 @@ do
 	}
 
 	trace("Tourist: Initializing continents...")
-	local continentNames = { GetMapContinents() }
-	local doneZones = {}
-
-	for continentID, continentName in pairs(continentNames) do
-		SetMapZoom(continentID)
-		if zones[continentName] then
-			-- Get map art
-			zones[continentName].texture = GetMapInfo()
-		end
-		local zoneNames = { GetMapZones(continentID) }
-		if zones[continentName] then
-			local continentYards = zones[continentName].yards
-			for _ = 1, #zoneNames do
-				local x, y
-				local name, fileName, texPctX, texPctY, texX, texY, scrollX, scrollY
-				-- Search the map
-				local finish = GetTime() + 0.1
-				repeat
-					if finish < GetTime() then
-						-- Timeout
-						name = nil
-						break
-					end
-					x, y = math.random(), math.random()
-					name, fileName, texPctX, texPctY, texX, texY, scrollX, scrollY = UpdateMapHighlight(x, y)
-				until name and not doneZones[name]
-				if name then
-					if fileName then
-						doneZones[name] = true
-
-						if fileName == "EversongWoods" or fileName == "Ghostlands" or fileName == "Sunwell" or fileName == "SilvermoonCity" then
-							scrollX = scrollX - 0.00168
-							scrollY = scrollY + 0.01
-						end
-
-						if zones[name] then
-							zones[name].yards = texX * continentYards
-							zones[name].x_offset = scrollX * continentYards
-							zones[name].y_offset = scrollY * continentYards * 2/3
-							zones[name].texture = fileName
-						else
-							trace("! Tourist: TODO: "..tostring(name))
-						end
-					else
-						-- UpdateMapHighlight() returned the zone name but did NOT return data for the texture
-						trace("! Tourist: No texture data from UpdateMapHighlight for "..tostring(name))
-					end
-				else
-					-- UpdateMapHighlight did not return anything
-					-- See hack, above
-					trace("! Tourist: Highlight not found for "..tostring(continentName).."["..tostring(_).."] = "..tostring(zoneNames[_]))
+	for _, continentID in ipairs({13, 14, 466, 485}) do
+		local _, _, _, west, _, north = GetAreaMapInfo(continentID)
+		for _, map in ipairs(C_Map.GetMapChildrenInfo(continentID, 3, true) or {}) do
+			local zone = zones[map.name]
+			if zone then
+				local _, _, _, left, right, top, bottom = GetAreaMapInfo(map.mapID)
+				if left and right and top and bottom and left ~= right and top ~= bottom then
+					zone.yards = math.abs(left - right)
+					zone.height = math.abs(top - bottom)
+					zone.x_offset = west and (west - left)
+					zone.y_offset = north and (north - top)
 				end
 			end
-		else
-			trace("! Tourist: Continent not found "..tostring(continentName))
 		end
 	end
-	SetMapToCurrentZone()
 
 	-- Fill the lookup tables
 	for k,v in pairs(zones) do
@@ -3607,7 +3564,7 @@ do
 		groupAltSizes[k] = v.altGroupSize
 		factions[k] = v.faction
 		yardWidths[k] = v.yards
-		yardHeights[k] = v.yards and v.yards * 2/3 or nil
+		yardHeights[k] = v.height or v.yards and v.yards * 2/3 or nil
 		yardXOffsets[k] = v.x_offset
 		yardYOffsets[k] = v.y_offset
 		fishing[k] = v.fishing_min

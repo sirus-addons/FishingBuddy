@@ -90,7 +90,7 @@ local function ResetTabFrames()
    -- FishingOptionsFrame:SetPoint("LEFT", lastFrame, "RIGHT", -18, 0);
    lastTabFrame = nil;
    if ( not currentTab ) then
-      currentTab = TabFrames[1].frame;
+      currentTab = TabFrames[1];
    end
    if ( currentTab ) then
       PanelTemplates_SetTab(FishingBuddyFrame, currentTab:GetID());
@@ -242,7 +242,6 @@ function FishingBuddyFrame_OnEvent(self, event, ...)
          local tf = MakeFrameTab(info.frame, info.name,
                                  info.tooltip, info.toggle);
          AssignTabFrame(tf, info.frame);
-         EnableSubFrame(info.name);
          if ( info.first) then
             tf.first = true;
             FirstAmongTabs = tf;

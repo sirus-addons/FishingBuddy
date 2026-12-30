@@ -1,10 +1,9 @@
 --[[
 Name: AstrolabeMapMonitor
 Revision: $Rev: 44 $
-$Date: 2007-03-30 11:56:21 -0700 (Fri, 30 Mar 2007) $
-Author(s): Esamynn (esamynn@wowinterface.com)
+Author(s): Esamynn
 Inspired By: Gatherer by Norganna
-             MapLibrary by Kristofer Karlsson (krka@kth.se)
+             MapLibrary by Kristofer Karlsson
 Website: http://esamynn.wowinterface.com/
 Documentation: http://www.esamynn.org/wiki/Astrolabe/World_Map_Monitor
 SVN: http://esamynn.org/svn/astrolabe/
@@ -43,7 +42,7 @@ Note:
 -- DO NOT MAKE CHANGES TO THIS LIBRARY WITHOUT FIRST CHANGING THE LIBRARY_VERSION_MAJOR
 -- STRING (to something unique) OR ELSE YOU MAY BREAK OTHER ADDONS THAT USE THIS LIBRARY!!!
 local LIBRARY_VERSION_MAJOR = "AstrolabeMapMonitor"
-local LIBRARY_VERSION_MINOR = tonumber(string.match("$Revision: 44 $", "(%d+)") or 1)
+local LIBRARY_VERSION_MINOR = 1000 + tonumber(string.match("$Revision: 44 $", "(%d+)") or 1)
 
 if not DongleStub then error(LIBRARY_VERSION_MAJOR .. " requires DongleStub.") end
 if not DongleStub:IsNewerVersion(LIBRARY_VERSION_MAJOR, LIBRARY_VERSION_MINOR) then return end
@@ -150,6 +149,9 @@ function AstrolabeMapMonitor:MonitorWorldMap( worldMapFrame )
 end
 
 function AstrolabeMapMonitor:LookForMapsToRegister()
+	if WorldMapFrame and not self.TrackedWorldMaps[WorldMapFrame] then
+		self:MonitorWorldMap(WorldMapFrame)
+	end
 	for k, frame in pairs(WorldMapDisplayFrames) do
 		if ( type(frame) == "table" and frame.SetParent ) then
 			self:MonitorWorldMap(frame);

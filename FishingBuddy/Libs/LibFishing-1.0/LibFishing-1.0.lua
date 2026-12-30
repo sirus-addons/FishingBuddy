@@ -5,7 +5,7 @@ Description: A library with common routines used by FishingBuddy and addons.
 --]]
 
 local MAJOR_VERSION = "LibFishing-1.0"
-local MINOR_VERSION = 4
+local MINOR_VERSION = 5
 
 if not LibStub then error(MAJOR_VERSION .. " requires LibStub") end
 
@@ -99,7 +99,7 @@ local function FixupBindings(source, target)
    local translation = source["enUS"];
    for tag,str in pairs(translation) do
       if ( string.find(tag, "^BINDING") ) then
-         setglobal(tag, target[tag]);
+         _G[tag] = target[tag];
          target[tag] = nil;
       end
    end
@@ -144,19 +144,26 @@ function FishLib:tonil(val, tostr)
    end
 end
 
-local itempattern = "|c(%x+)|Hitem:(%d+)(:%d+):%d+:%d+:%d+:%d+:[-]?%d+:[-]?%d+:[-]?%d+|h%[(.*)%]|h|r";
+local function SplitItem(link)
+   if ( type(link) == "string" ) then
+      local id, fields, name = link:match("|Hitem:(%d+)([^|]*)|h%[(.-)%]|h");
+      if ( id ) then
+         local color = link:match("|c(%x%x%x%x%x%x%x%x)|Hitem:");
+         return color, id, name, fields:match("^:(%d+)") or "0";
+      end
+   end
+end
+
 function FishLib:SplitLink(link)
-   if ( link ) then
-      local _,_, color, id, item, name = string.find(link, itempattern);
-      return color, id..item, name;
+   local color, id, name, enchant = SplitItem(link);
+   if ( id ) then
+      return color, id..":"..enchant, name, enchant;
    end
 end
 
 function FishLib:SplitFishLink(link)
-   if ( link ) then
-      local _,_, color, id, item, name = string.find(link, itempattern);
-      return color, tonumber(id), name;
-   end
+   local color, id, name, enchant = SplitItem(link);
+   return color, tonumber(id), name, enchant;
 end
 
 function FishLib:GetItemInfo(link)
@@ -192,32 +199,29 @@ local fp_subtype = nil;
 local mainhand = nil;
 
 function FishLib:GetPoleType()
-   if ( not fp_itemtype ) then
-      _,_,_,_,fp_itemtype,fp_subtype,_,_,_,_ = self:GetItemInfo(6256);
-      if ( not fp_itemtype ) then
-         -- make sure it's in our cache
-         GameTooltip:SetHyperlink("item:6256");
-         GameTooltip:Show();
-         GameTooltip:Hide();
-         _,_,_,_,fp_itemtype,fp_subtype,_,_,_,_ = self:GetItemInfo(6256);
-      end
+   if ( not fp_itemtype or not fp_subtype ) then
+      local _, _, _, _, itemtype, subtype = self:GetItemInfo(6256);
+      fp_itemtype = itemtype or GetItemClassInfo(2);
+      fp_subtype = subtype or (GetItemSubClassInfo and GetItemSubClassInfo(2, 20));
    end
    return fp_itemtype, fp_subtype;
 end
+
+local lower = utf8 and utf8.lower or string.lower;
 
 function FishLib:IsFishingPool(text)
    if ( not text ) then
       text = self:GetTooltipText();
    end
    if ( text ) then
-      local check = string.lower(text);
+      local check = lower((text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")));
       for _,info in pairs(self.SCHOOLS) do
-         local name = string.lower(info.name);
-         if ( string.find(check, name) ) then
+         local name = lower(info.name);
+         if ( string.find(check, name, 1, true) ) then
             return info;
          end
       end
-      if ( string.find(check, self.SCHOOL) ) then
+      if ( string.find(check, self.SCHOOL, 1, true) ) then
          return { name = text, kind = self.SCHOOL_FISH } ;
       end
    end
@@ -235,7 +239,7 @@ function FishLib:IsFishingPole(itemLink)
    if ( itemLink ) then
       local _,_,_,_,itemtype,subtype,_,_,itemTexture,_ = self:GetItemInfo(itemLink);
       self:GetPoleType();
-      if ( not fp_itemtype and itemTexture ) then
+      if ( not fp_subtype and type(itemTexture) == "string" ) then
           -- If there is infact an item in the main hand, and it's texture
           -- that matches the fishing pole texture, then we have a fishing pole
           itemTexture = string.lower(itemTexture);
@@ -250,7 +254,7 @@ function FishLib:IsFishingPole(itemLink)
              end
           end
       else
-         return (itemtype == fp_itemtype) and (subtype == fp_subtype);
+         return subtype and (itemtype == fp_itemtype) and (subtype == fp_subtype) or false;
       end
    end
    return false;
@@ -270,28 +274,27 @@ function FishLib:IsWorn(itemid)
 end
 
 -- fish tracking skill
-function FishLib:GetTrackingID(tex)
-   if ( not tex ) then
-      tex = GetTrackingTexture();
+local function IconName(texture)
+   if ( type(texture) == "string" ) then
+      return string.lower(texture:match("[^\\/]+$") or texture):gsub("%.blp$", "");
    end
+   return texture;
+end
+
+function FishLib:GetTrackingID(tex)
+   local icon = IconName(tex);
    for id=1,GetNumTrackingTypes() do
-      local _, texture, _, _ = GetTrackingInfo(id);
-      if ( texture == tex) then
+      local _, texture, active = GetTrackingInfo(id);
+      if ( (icon and IconName(texture) == icon) or (not icon and active and active ~= 0) ) then
          return id;
       end
    end
-   -- return nil;
 end
 
-local FINDFISHTEXTURE = "Interface\\Icons\\INV_Misc_Fish_02";
 function FishLib:GetFindFishID()
-   if ( not self.FindFishID ) then
-      self.FindFishID = self:GetTrackingID(FINDFISHTEXTURE);
-   end
-   return self.FindFishID;
+   return self:GetTrackingID("INV_Misc_Fish_02");
 end
 
--- in case the addon is smarter than us
 function FishLib:SetBobberName(name)
    self.BOBBER_NAME = name;
 end
@@ -368,18 +371,16 @@ end
 
 -- support finding the fishing skill
 function FishLib:FindSpellID(thisone)
-   local id = 1;
-   local spellTexture = GetSpellTexture(id, BOOKTYPE_SPELL);
-   while (spellTexture) do
-      if (spellTexture and spellTexture == thisone) then
-                return id;
+   local icon = IconName(thisone);
+   for tab = 1, GetNumSpellTabs() do
+      local _, _, offset, count = GetSpellTabInfo(tab);
+      for id = offset + 1, offset + count do
+         if ( icon and IconName(GetSpellTexture(id, BOOKTYPE_SPELL)) == icon ) then
+            return id;
+         end
       end
-      id = id + 1;
-      spellTexture = GetSpellTexture(id, BOOKTYPE_SPELL);
    end
-   return nil;
 end
-
 
 local skillname = {};
 skillname["enUS"] = "Fishing";
@@ -392,38 +393,17 @@ skillname["zhTW"] = "釣魚";
 skillname["zhCN"] = "釣魚";
 
 local FISHINGTEXTURE = "Interface\\Icons\\Trade_Fishing";
-function FishLib:GetFishingSkillInfo(force)
-   if ( force or not self.SpellID or not self.SkillName) then
-      self.SpellID = self:FindSpellID(FISHINGTEXTURE);
-      self.SkillName = nil;
-   end
-   if ( self.SpellID and not self.SkillName ) then
-      self.SkillName = GetSpellName(self.SpellID, BOOKTYPE_SPELL);
-   end
-   local sname = self.SkillName;
-   if ( not sname ) then
-      sname = skillname[GetLocale()] or skillname["enUS"];
-   end
-   return self.SpellID, sname;
+function FishLib:GetFishingSkillInfo()
+   local _, _, _, fishing = GetProfessions();
+   local name = fishing and GetProfessionInfo(fishing);
+   return fishing, name or GetSpellInfo(7620) or skillname[GetLocale()] or skillname.enUS;
 end
 
--- get our current fishing skill level
-local lastSkillIndex = nil;
 function FishLib:GetCurrentSkill()
-   local _,fsn = self:GetFishingSkillInfo();
-   if ( self.lastSkillIndex ) then
-      local name, _, _, rank, _, modifier, skillmax = GetSkillLineInfo(self.lastSkillIndex);
-      if ( name == fsn )then
-         return rank, modifier, skillmax;
-      end
-   end
-   local n = GetNumSkillLines();
-   for i=1,n do
-      local name, _, _, rank, _, modifier, skillmax = GetSkillLineInfo(i);
-      if ( name == fsn ) then
-         self.lastSkillIndex = i;
-         return rank, modifier, skillmax;
-      end
+   local _, _, _, fishing = GetProfessions();
+   if ( fishing ) then
+      local _, _, rank, skillmax, _, _, _, modifier = GetProfessionInfo(fishing);
+      return rank or 0, modifier or 0, skillmax or 0;
    end
    return 0, 0, 0;
 end
@@ -497,12 +477,13 @@ end
 
 function FishLib:GetFishingActionBarID(force)
    if ( force or not self.ActionBarID ) then
-      for slot=1,72 do
+      self.ActionBarID = nil;
+      for slot=1,120 do
          if ( HasAction(slot) and not IsAttackAction(slot) ) then
             local t,_,_ = GetActionInfo(slot);
             if ( t == "spell" ) then
                local tex = GetActionTexture(slot);
-               if ( tex and tex == FISHINGTEXTURE ) then
+               if ( tex and IconName(tex) == IconName(FISHINGTEXTURE) ) then
                   self.ActionBarID = slot;
                   break;
                end
@@ -510,7 +491,7 @@ function FishLib:GetFishingActionBarID(force)
          end
       end
    end
-   return self.ActionBarId;
+   return self.ActionBarID;
 end
 
 -- handle classes of fish
@@ -634,7 +615,7 @@ local FLTrans = {};
 function FLTrans:Setup(lang, school, ...)
    self[lang] = {};
    -- as long as string.lower breaks all UTF-8 equially, this should still work
-   self[lang].SCHOOL = string.lower(school);
+   self[lang].SCHOOL = lower(school);
    local n = select("#", ...);
    local schools = {};
    for idx=1,n,2 do

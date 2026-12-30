@@ -32,8 +32,13 @@ FishingBuddy.SavePlayerInfo = function()
         FishingBuddy_Info[realmName]["Settings"][playerName] ) then
       local tabs = { "Settings", "Outfit", "WasWearing" };
       for _,tab in pairs(tabs) do
-         for k,v in pairs(FishingBuddy_Player[tab]) do
-            FishingBuddy_Info[realmName][tab][playerName][k] = v;
+         if ( FishingBuddy_Player[tab] ) then
+            local data = FishingBuddy_Info[realmName];
+            data[tab] = data[tab] or {};
+            data[tab][playerName] = {};
+            for k,v in pairs(FishingBuddy_Player[tab]) do
+               data[tab][playerName][k] = v;
+            end
          end
       end
    end
@@ -47,8 +52,7 @@ local function copytable(tab, level)
       level = level or 10000;
       for k,v in pairs(tab) do
          if ( type(v) == "table" and level > 0 ) then
-            level = level - 1;
-            t[k] = FishingInit.copytable(v, level);
+            t[k] = FishingInit.copytable(v, level - 1);
          else
             t[k] = v;
          end
@@ -178,9 +182,11 @@ FishingInit.CheckRealm = function()
                end
             end
 
-            FishingBuddy_Info[realmName][tab][playerName] = { };
+            local realm = FishingBuddy_Info[realmName];
+            realm[tab] = realm[tab] or {};
+            realm[tab][playerName] = realm[tab][playerName] or {};
             for k, v in pairs(old) do
-               FishingBuddy_Info[realmName][tab][playerName][k] = v;
+               if ( realm[tab][playerName][k] == nil ) then realm[tab][playerName][k] = v; end
             end
             FishingBuddy_Info[tab][playerName] = nil;
          end
@@ -199,7 +205,6 @@ FishingInit.CheckRealm = function()
 end
 
 FishingInit.SetupZoneMapping = function()
-   local continentNames = { GetMapContinents() };
    if ( not FishingBuddy_Info["ZoneIndex"] ) then
       FishingBuddy_Info["ZoneIndex"] = {};
    end
@@ -208,79 +213,88 @@ FishingInit.SetupZoneMapping = function()
    end
 end
 
-local AddFishie = FishingBuddy.AddFishie;
-FishingInit.ResetZones = function(zones, loc)
-   local subzones = copytable(FishingBuddy_Info[loc]["SubZones"], 0);
-   local totals = copytable(FishingBuddy_Info[loc]["FishTotals"], 0);
-   local skills = copytable(FishingBuddy_Info[loc]["FishingSkill"], 0);
-   local holes = copytable(FishingBuddy_Info[loc]["FishingHoles"], 0);
+local function RepairZones()
+   local info = FishingBuddy_Info;
+   local indices, seen, zones = {}, {}, {};
+   for old, name in ipairs(info.ZoneIndex) do
+      if ( not seen[name] ) then
+         tinsert(zones, name);
+         seen[name] = #zones;
+      end
+      indices[old] = seen[name];
+   end
+   if ( #zones == #info.ZoneIndex ) then return end
 
-   FishingBuddy_Info[loc] = {};
-   FishingBuddy_Info[loc]["SubZones"] = {};
-   FishingBuddy_Info[loc]["FishTotals"] = {};
-   FishingBuddy_Info[loc]["FishingSkill"] = {};
-   FishingBuddy_Info[loc]["FishingHoles"] = {};
-
-   FishingBuddy.SortedZones = {};
-   FishingBuddy.SortedByZone = {};
-   FishingBuddy.SortedSubZones = {};
-   FishingBuddy.UniqueSubZones = {};
-   FishingBuddy.SubZoneMap = {};
-
-   FishingBuddy.SubZones = {};
-   FishingBuddy.FishTotals = {};
-   FishingBuddy.FishingSkill = {};
-   FishingBuddy.FishingHoles = {};
-
-   local FI = FishingBuddy_Info["Fishies"];
-   for zidx,zone in ipairs(zones) do
-      local zmarker = zmto(zidx, 0);
-      local szcount = subzones[zmarker];
-      if ( szcount ) then
-         for sidx=1,szcount do
-            local marker = zmto(zidx,sidx);
-            local subzone = subzones[marker];
-            if ( subzone and holes[marker] ) then
-                local level = skills[marker];
-                for fid,count in pairs(holes[marker]) do
-                   local color = FI[fid].color;
-                   local texture = FI[fid].texture;
-                   local name = FI[fid][loc];
-                   local quality = FI[fid].quality;
-                   local it, st;
-                   if ( FI[fid].quest ) then
-                      it = "QUEST";
-                      st = "QUEST";
-                   end
-                   AddFishie(color, fid, name, zone, subzone, texture, count, quality, level, it, st)
-                end
+   local repaired = {};
+   for loc in pairs(info.Locales) do
+      local data = info[loc];
+      if ( data and data.SubZones ) then
+         local markers, lookup = {}, {};
+         local subs, totals, skills, holes = {}, {}, {}, {};
+         for old, new in ipairs(indices) do
+            local from, to = zmto(old, 0), zmto(new, 0);
+            markers[from] = to;
+            lookup[new] = lookup[new] or {};
+            for i=1,data.SubZones[from] or 0 do
+               local sub = data.SubZones[from+i];
+               if ( sub ) then
+                  if ( not lookup[new][sub] ) then
+                     subs[to] = (subs[to] or 0) + 1;
+                     if ( subs[to] >= 1000 ) then return end
+                     lookup[new][sub] = to + subs[to];
+                     subs[lookup[new][sub]] = sub;
+                  end
+                  markers[from+i] = lookup[new][sub];
+               end
             end
          end
+         for old, count in pairs(data.FishTotals or {}) do
+            local marker = markers[old];
+            if ( not marker ) then return end
+            totals[marker] = (totals[marker] or 0) + count;
+         end
+         for old, skill in pairs(data.FishingSkill or {}) do
+            local marker = markers[old];
+            if ( not marker ) then return end
+            if ( not skills[marker] or skills[marker] == 0 or (skill > 0 and skill < skills[marker]) ) then
+               skills[marker] = skill;
+            end
+         end
+         for old, fish in pairs(data.FishingHoles or {}) do
+            local marker = markers[old];
+            if ( not marker ) then return end
+            holes[marker] = holes[marker] or {};
+            for id, count in pairs(fish) do
+               holes[marker][id] = (holes[marker][id] or 0) + count;
+            end
+         end
+         repaired[loc] = { SubZones = subs, FishTotals = totals, FishingSkill = skills, FishingHoles = holes };
       end
    end
-
-   -- keep the data up-to-date
-   FishingBuddy_Info[loc]["SubZones"] = FishingBuddy.SubZones;
-   FishingBuddy_Info[loc]["FishTotals"] = FishingBuddy.FishTotals;
-   FishingBuddy_Info[loc]["FishingSkill"] = FishingBuddy.FishingSkill;
-   FishingBuddy_Info[loc]["FishingHoles"] = FishingBuddy.FishingHoles;
-
-   -- old data cleanup
-   FishingBuddy_Info["SubZones"] = nil;
-   FishingBuddy_Info["FishTotals"] = nil;
-   FishingBuddy_Info["FishingSkill"] = nil;
-   FishingBuddy_Info["FishingHoles"] = nil;
+   local schools = {};
+   for old, entries in pairs(info.FishSchools or {}) do
+      local new = indices[old];
+      if ( not new ) then return end
+      schools[new] = schools[new] or {};
+      for _, entry in pairs(entries) do tinsert(schools[new], entry); end
+   end
+   info.ZoneIndex = zones;
+   if ( info.FishSchools ) then info.FishSchools = schools; end
+   for loc, data in pairs(repaired) do
+      for key, value in pairs(data) do info[loc][key] = value; end
+   end
+   FishingBuddy.ResetMappings();
 end
 
 FishingInit.UpdateFishingDB = function()
-   local version = FishingBuddy_Info["Version"];
+   local version = tonumber(FishingBuddy_Info["Version"]);
    if ( not version ) then
       version = 8700; -- be really old
    end
 
    local loc = GetLocale();
    if ( version < 9701 ) then
-      if ( FishingBuddy_Info["SubZones"] ) then
+      if ( FishingBuddy_Info["SubZones"] and not FishingBuddy_Info[loc] ) then
          FishingBuddy_Info[loc] = {};
          FishingBuddy_Info[loc]["SubZones"] = copytable(FishingBuddy_Info["SubZones"]);
          FishingBuddy_Info[loc]["FishTotals"] = copytable(FishingBuddy_Info["FishTotals"]);
@@ -300,78 +314,40 @@ FishingInit.UpdateFishingDB = function()
    end
 
    if ( version < 9701 ) then
-      if ( FishingBuddy_Player["Settings"]["ClickToSwitch"] ) then
+      if ( FishingBuddy_Player["Settings"]["ClickToSwitch"] == true ) then
          FishingBuddy_Player["Settings"]["ClickToSwitch"] = 1;
       end
-      if ( FishingBuddy_Player["Settings"]["MinimapClickToSwitch"] ) then
+      if ( FishingBuddy_Player["Settings"]["MinimapClickToSwitch"] == true ) then
          FishingBuddy_Player["Settings"]["MinimapClickToSwitch"] = 1;
       end
    end
 
-   if ( not FishingBuddy_Info["Locales"] ) then
-      local locales = {};
-      for k,v in pairs(FishingBuddy_Info) do
-         if ( type(v) == "table" and v["SubZones"] and v["FishingHoles"] ) then
-            locales[k] = 1;
-         end
-      end
-      FishingBuddy_Info["Locales"] = locales;
-   end
-
-   if ( not FishingBuddy_Info[loc] ) then
-      FishingBuddy_Info[loc] = {};
-      FishingBuddy_Info[loc]["SubZones"] = {};
-      FishingBuddy_Info[loc]["FishTotals"] = {};
-      FishingBuddy_Info[loc]["FishingSkill"] = {};
-      FishingBuddy_Info[loc]["FishingHoles"] = {};
-   end
-
-   -- Use the current locale's version of SubZones
-   FishingBuddy_Info["Locales"][loc] = 1;
-
-   if (version < 9817) then
-      -- Same id, different fish :-(
-      local fish = FishingBuddy_Info["Fishies"][45328];
-      if ( fish ) then
-         local info = {};
-         info.mods = fish.mods;
-         info.quality = fish.quality;
-         info.quest = true;
-         info.level = fish.level;
-         info.skill = fish.skill;
-         info.texture = fish.texture;
-         FishingBuddy_Info["Fishies"][45328] = info;
+   local locales = FishingBuddy_Info.Locales or {};
+   for key, value in pairs(FishingBuddy_Info) do
+      if ( type(value) == "table" and value.SubZones and value.FishingHoles ) then
+         locales[key] = 1;
       end
    end
+   FishingBuddy_Info.Locales = locales;
 
-   -- look for broken ZoneIndex
-   local broken = false;
-   local check = {};
-   for zidx,zone in ipairs(FishingBuddy_Info["ZoneIndex"]) do
-      if ( check[zone] ) then
-         broken = true;
-      else
-         check[zone] = zidx;
-      end
+   local data = FishingBuddy_Info[loc] or {};
+   FishingBuddy_Info[loc] = data;
+   for _, key in ipairs({"SubZones", "FishTotals", "FishingSkill", "FishingHoles"}) do
+      data[key] = data[key] or {};
    end
-   if ( broken ) then
-      local zones = copytable(FishingBuddy_Info["ZoneIndex"]);
-      FishingBuddy_Info["ZoneIndex"] = {};
-      tinsert(FishingBuddy_Info["ZoneIndex"], UNKNOWN);
-      for loc,_ in pairs(FishingBuddy_Info["Locales"]) do
-          FishingInit.ResetZones(zones, loc);
-      end
-   else
-      FishingBuddy.SubZones = FishingBuddy_Info[loc]["SubZones"];
-      FishingBuddy.FishTotals = FishingBuddy_Info[loc]["FishTotals"];
-      FishingBuddy.FishingSkill = FishingBuddy_Info[loc]["FishingSkill"];
-      FishingBuddy.FishingHoles = FishingBuddy_Info[loc]["FishingHoles"];
+   FishingBuddy_Info.Locales[loc] = 1;
+   if ( version < 9817 and FishingBuddy_Info.Fishies[45328] ) then
+      FishingBuddy_Info.Fishies[45328].quest = true;
    end
+   RepairZones();
+   FishingBuddy.SubZones = data.SubZones;
+   FishingBuddy.FishTotals = data.FishTotals;
+   FishingBuddy.FishingSkill = data.FishingSkill;
+   FishingBuddy.FishingHoles = data.FishingHoles;
 
-   -- save this for other pieces that might need to update
    lastVersion = version;
 
-   FishingBuddy_Info["Version"] = FBConstants.CURRENTVERSION;
+   FishingBuddy_Info["Version"] = math.max(version, FBConstants.CURRENTVERSION);
 end
 
 FishingBuddy.GetLastVersion = function()
@@ -391,10 +367,8 @@ FishingInit.SetupByFishie = function()
          for id,quantity in pairs(info) do
             if ( not FishingBuddy.ByFishie[id] ) then
                FishingBuddy.ByFishie[id] = { };
-               if ( ff[id] ) then
-                  tinsert(FishingBuddy.SortedFishies,
-                          { text = ff[id][loc], id = id });
-               end
+               ff[id] = ff[id] or {};
+               tinsert(FishingBuddy.SortedFishies, { text = FishingBuddy.FishName(id), id = id });
             end
             if ( not FishingBuddy.ByFishie[id][idx] ) then
                FishingBuddy.ByFishie[id][idx] = quantity;
@@ -423,12 +397,14 @@ FishingInit.InitSortHelpers = function()
          for s=1,count,1 do
             idx = zmto(zidx,s);
             local subzone = FishingBuddy.SubZones[idx];
-            tinsert(FishingBuddy.SortedByZone[zone], subzone);
-            FishingBuddy.UniqueSubZones[subzone] = 1;
-            if ( not FishingBuddy.SubZoneMap[subzone] ) then
-               FishingBuddy.SubZoneMap[subzone] = {};
+            if ( subzone ) then
+               tinsert(FishingBuddy.SortedByZone[zone], subzone);
+               FishingBuddy.UniqueSubZones[subzone] = 1;
+               if ( not FishingBuddy.SubZoneMap[subzone] ) then
+                  FishingBuddy.SubZoneMap[subzone] = {};
+               end
+               FishingBuddy.SubZoneMap[subzone][idx] = 1;
             end
-            FishingBuddy.SubZoneMap[subzone][idx] = 1;
          end
          table.sort(FishingBuddy.SortedByZone[zone]);
       end
