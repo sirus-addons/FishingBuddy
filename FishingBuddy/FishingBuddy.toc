@@ -1,10 +1,11 @@
 ## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: Fishing Buddy
 ## Version: 0.9.8p1
-## Notes: |@Version: 4@|Help with fishing related tasks -- clothing, fish information, etc.
-## Notes-deDE: |@Version: 4@|Erleichtert das Angeln - Ausr\195\188stung und Fish-Infos
-## Notes-frFR: |@Version: 4@|Vous facilite la vie de pecheur. Informations sur les poissons, changement d'habits, etc.
-## Notes-esES: |@Version: 4@|Ayude con las tareas relacionadas pesca -- ropa, informaci\195\179n de los pescados
+## Notes: Help with fishing related tasks -- clothing, fish information, etc.
+## Notes-deDE: Erleichtert das Angeln - Ausr\195\188stung und Fish-Infos
+## Notes-frFR: Vous facilite la vie de pecheur. Informations sur les poissons, changement d'habits, etc.
+## Notes-esES: Ayude con las tareas relacionadas pesca -- ropa, informaci\195\179n de los pescados
 ## Author: Sirus
 ## OptionalDeps: FB_Debugging, Outfitter, myAddOns, Titan, InfoBar
 ## SavedVariables: FishingBuddy_Info
